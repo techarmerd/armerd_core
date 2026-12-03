@@ -1,0 +1,11 @@
+node_modules
+server/node_modules
+web/node_modules
+web/dist
+.env
+.env.*
+server/.env
+server/uploads
+backups
+.DS_Store
+.vercel

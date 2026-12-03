@@ -6,3 +6,6 @@ dist
 uploads/
 .claude/
 backups/
+.vercel/
+
+.vercel

@@ -1,5 +1,5 @@
 {
-  "installCommand": "npm --prefix server install && npm --prefix web install",
+  "installCommand": "npm --prefix server install --include=dev && npm --prefix web install --include=dev",
   "buildCommand": "npm --prefix web run build && npm --prefix server run vercel-build",
   "outputDirectory": "web/dist",
   "functions": {
