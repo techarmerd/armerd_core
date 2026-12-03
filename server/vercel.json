@@ -1,0 +1,28 @@
+{
+  "buildCommand": "npm run vercel-build",
+  "functions": {
+    "api/index.js": {
+      "maxDuration": 30,
+      "includeFiles": "node_modules/.prisma/**"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/api"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/cron/payouts",
+      "schedule": "30 21 * * *"
+    },
+    {
+      "path": "/api/cron/housekeeping",
+      "schedule": "0 22 * * *"
+    }
+  ],
+  "regions": [
+    "sin1"
+  ]
+}

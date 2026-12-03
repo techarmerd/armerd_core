@@ -1,0 +1,14 @@
+{
+  "name": "armerd",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "setup": "npm --prefix server install && npm --prefix web install",
+    "db:up": "docker compose up -d",
+    "db:init": "npm --prefix server run db:deploy && npm --prefix server run db:seed",
+    "db:reset": "npm --prefix server run db:reset",
+    "dev": "node scripts/dev.js",
+    "build": "npm --prefix web run build",
+    "start": "npm --prefix server start"
+  }
+}

@@ -1,0 +1,13 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: armerd
+      POSTGRES_PASSWORD: armerd
+      POSTGRES_DB: armerd
+    ports:
+      - "5432:5432"
+    volumes:
+      - armerd-db:/var/lib/postgresql/data
+volumes:
+  armerd-db:

@@ -1,0 +1,903 @@
+// Armerd data model. Money is always stored in integer cents.
+// Stock is never stored as a number on a product: it is the sum of StockMovement rows.
+
+generator client {
+  provider = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"] // the second one is what Vercel and AWS Lambda run on
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum StaffRole {
+  OWNER
+  STAFF
+}
+
+enum ClubStatus {
+  ONBOARDING
+  REVIEW
+  LIVE
+  PAUSED
+}
+
+enum Channel {
+  POS
+  ONLINE
+}
+
+enum Fulfilment {
+  IN_STORE
+  PICKUP
+  SHIP
+}
+
+enum OrderStatus {
+  NEW
+  PICKING
+  READY
+  SHIPPED
+  COMPLETED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CARD
+  CASH
+  ACCOUNT
+  PAY_AT_PICKUP
+  SPLIT
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum MoveReason {
+  RECEIVE
+  SALE
+  RETURN
+  ADJUST
+  DAMAGE
+  STRING_USE
+  CANCEL
+}
+
+enum PurchaseOrderStatus {
+  DRAFT     // being put together by staff, not sent yet
+  SENT      // emailed to the vendor with a link to review it
+  CONFIRMED // vendor has accepted the order
+  SHIPPED   // vendor says it's on the way (may be partially received already)
+  RECEIVED  // every line is fully checked in
+  CANCELLED
+}
+
+enum StringJobStatus {
+  RECEIVED
+  IN_PROGRESS
+  READY
+  COLLECTED
+}
+
+enum ReturnStatus {
+  REQUESTED
+  RECEIVED
+  APPROVED
+  REJECTED
+}
+
+enum ReturnCondition {
+  RESELLABLE
+  OPEN_BOX
+  DAMAGED
+  DEFECTIVE
+}
+
+enum ReturnResolution {
+  REFUND
+  STORE_CREDIT
+  EXCHANGE
+  NONE
+}
+
+enum DamageOutcome {
+  WRITE_OFF
+  VENDOR_CLAIM
+  CARRIER_CLAIM
+}
+
+model User {
+  id           String       @id @default(cuid())
+  email        String       @unique
+  phone        String?
+  name         String
+  passwordHash String
+  isAdmin      Boolean      @default(false)
+  adminRole    String? // SUPER | OPS | SUPPORT | FINANCE
+  suspended    Boolean      @default(false)
+  // Two-step sign-in for Armerd admins (an authenticator app). The secret is stored encrypted; codes are one-use hashes.
+  totpSecret    String?
+  totpEnabledAt DateTime?
+  totpLastStep  Int?
+  recoveryCodes Json?
+  mfaFails      Int          @default(0)
+  mfaLockUntil  DateTime?
+  notifyPrefs  Json         @default("{}") // { email: boolean, sms: boolean }
+  createdAt    DateTime     @default(now())
+  addresses     SavedAddress[]
+  notifications Notification[]
+  staff        ClubStaff[]
+  memberships  Membership[]
+  orders       Order[]      @relation("CustomerOrders")
+  audits       AuditLog[]
+  rider        Rider?
+}
+
+model Club {
+  id               String          @id @default(cuid())
+  slug             String          @unique
+  name             String
+  city             String?
+  postcode         String?
+  commissionSlabs  Json?           // this club's own commission slabs { PICKUP?: [...], SHIP?: [...] }; a missing type uses the platform slabs
+  addressLine      String?         // street address players collect orders from
+  onlineOrders     Boolean         @default(true)  // the pause switch: off = shop stays visible but takes no orders
+  pauseNote        String?         // shown to players while paused
+  pickupEnabled    Boolean         @default(true)
+  deliveryEnabled  Boolean         @default(true)
+  minOrderCents    Int             @default(0)
+  deliveryCutoff   String?         // "HH:MM" club-local; same-day delivery stops after it
+  timezone         String          @default("UTC") // IANA name, used for hours, cut-off and closed days
+  returnInstructions String?       // printed on return slips
+  maxStaffDiscountPct Int          @default(10)    // front desk can discount up to this; the club admin has no limit
+  closedDays       ClosedDay[]
+  promotions       Promotion[]
+  alerts           ClubAlert[]
+  cashUps          CashUp[]
+  productImages    ProductImage[]
+  phone            String?         // the pro shop's phone number
+  hours            String?         // opening hours, one line per day range
+  country          String?         // ISO code: US, IN, GB, AU, CA
+  currency         String          @default("INR") // ISO 4217; every price at this club is in it
+  feeBps           Int?            // platform fee override for this club; null = use the platform default
+  reviewNote       String?         // Armerd's feedback when a go-live review is sent back
+  reviewedAt       DateTime?
+  catalogRequests  CatalogRequest[]
+  payouts          Payout[]
+  disputes         Dispute[]
+  deliveryRadiusMi Float           @default(15) // same-day delivery reach from the club
+  lat              Float?
+  lng              Float?
+  sports           String[]
+  status           ClubStatus      @default(ONBOARDING)
+  stripeAccountId  String?
+  payoutsHeld      Boolean         @default(false)
+  returnWindowDays Int             @default(30)
+  taxRateBps       Int             @default(1800) // 18.00% GST
+  shipFeeCents     Int             @default(4900) // ₹49 delivery fee
+  createdAt        DateTime        @default(now())
+  locations        Location[]
+  staff            ClubStaff[]
+  members          Membership[]
+  products         Product[]
+  variants         Variant[]
+  movements        StockMovement[]
+  orders           Order[]
+  deliveries       Delivery[]
+  stringJobs       StringJob[]
+  vendors          Vendor[]
+  purchaseOrders   PurchaseOrder[]
+  returns          ReturnRequest[]
+  damages          DamageLog[]
+  statements       Statement[]
+}
+
+model Location {
+  id        String          @id @default(cuid())
+  clubId    String
+  club      Club            @relation(fields: [clubId], references: [id])
+  name      String
+  isDefault Boolean         @default(false)
+  movements StockMovement[]
+}
+
+model ClubStaff {
+  id     String    @id @default(cuid())
+  clubId String
+  club   Club      @relation(fields: [clubId], references: [id])
+  userId String
+  user   User      @relation(fields: [userId], references: [id])
+  role   StaffRole
+
+  @@unique([clubId, userId])
+}
+
+// A player's relationship with one club. isMember=false means a guest shopper.
+model Membership {
+  id               String         @id @default(cuid())
+  clubId           String
+  club             Club           @relation(fields: [clubId], references: [id])
+  userId           String?
+  user             User?          @relation(fields: [userId], references: [id])
+  memberNo         String?
+  name             String
+  email            String?
+  isMember         Boolean        @default(true)
+  isFavorite       Boolean        @default(false) // one of the player's up-to-5 frequently-visited clubs
+  balanceCents     Int            @default(0) // what the member owes the club
+  limitCents       Int            @default(30000)
+  storeCreditCents Int            @default(0)
+  notes            String?
+  tags             String[]       @default([])
+  createdAt        DateTime       @default(now())
+  entries          AccountEntry[]
+  statements       Statement[]
+  orders           Order[]
+
+  @@unique([clubId, memberNo])
+  @@unique([clubId, userId])
+  @@index([userId])
+}
+
+model AccountEntry {
+  id           String     @id @default(cuid())
+  membershipId String
+  membership   Membership @relation(fields: [membershipId], references: [id])
+  amountCents  Int // positive = charge, negative = payment or credit
+  description  String
+  orderId      String?
+  statementId  String?
+  statement    Statement? @relation(fields: [statementId], references: [id])
+  createdAt    DateTime   @default(now())
+
+  @@index([membershipId, createdAt])
+}
+
+model Statement {
+  id           String         @id @default(cuid())
+  clubId       String
+  club         Club           @relation(fields: [clubId], references: [id])
+  membershipId String
+  membership   Membership     @relation(fields: [membershipId], references: [id])
+  totalCents   Int
+  status       String         @default("OPEN") // OPEN | PAID
+  createdAt    DateTime       @default(now())
+  entries      AccountEntry[]
+}
+
+model CategoryTemplate {
+  id             String    @id @default(cuid())
+  sport          String
+  name           String
+  attributes     Json // [{ key, label, options? }]
+  variantOptions Json // ["weight","grip"]
+  products       Product[]
+}
+
+model Product {
+  id             String            @id @default(cuid())
+  clubId         String
+  club           Club              @relation(fields: [clubId], references: [id])
+  templateId     String?
+  template       CategoryTemplate? @relation(fields: [templateId], references: [id])
+  name           String
+  brand          String?
+  sport          String
+  category       String
+  description    String?
+  attributes     Json              @default("{}")
+  sellOnline     Boolean           @default(true)
+  allowStringing Boolean           @default(false)
+  archived       Boolean           @default(false)
+  createdAt      DateTime          @default(now())
+  variants       Variant[]
+  images         ProductImage[]
+
+  @@index([clubId, archived])
+}
+
+model Variant {
+  id           String          @id @default(cuid())
+  clubId       String
+  club         Club            @relation(fields: [clubId], references: [id])
+  productId    String
+  product      Product         @relation(fields: [productId], references: [id])
+  sku          String
+  barcode      String?
+  options      Json            @default("{}") // { weight: "4U", grip: "G5" }
+  priceCents   Int
+  costCents    Int?
+  reorderPoint Int             @default(2)
+  unit         String          @default("each") // each | m
+  isService    Boolean         @default(false) // services never touch stock
+  movements    StockMovement[]
+  lines        OrderLine[]
+  damages      DamageLog[]
+  poLines      PurchaseOrderLine[]
+
+  @@unique([clubId, sku])
+  @@index([productId])
+}
+
+model StockMovement {
+  id         String     @id @default(cuid())
+  clubId     String
+  club       Club       @relation(fields: [clubId], references: [id])
+  variantId  String
+  variant    Variant    @relation(fields: [variantId], references: [id])
+  locationId String
+  location   Location   @relation(fields: [locationId], references: [id])
+  qty        Int // signed
+  reason     MoveReason
+  ref        String?
+  note       String?
+  userId     String?
+  createdAt  DateTime   @default(now())
+
+  @@index([clubId, variantId])
+  @@index([variantId])
+  @@index([clubId, createdAt])
+}
+
+model Order {
+  id            String        @id @default(cuid())
+  seq           Int           @unique @default(autoincrement())
+  clubId        String
+  club          Club          @relation(fields: [clubId], references: [id])
+  customerId    String?
+  customer      User?         @relation("CustomerOrders", fields: [customerId], references: [id])
+  membershipId  String?
+  membership    Membership?   @relation(fields: [membershipId], references: [id])
+  customerName  String?
+  channel       Channel
+  fulfilment    Fulfilment
+  status        OrderStatus   @default(NEW)
+  paymentMethod PaymentMethod
+  paymentStatus PaymentStatus @default(PENDING)
+  paymentRef    String?
+  subtotalCents Int
+  taxCents      Int
+  shipCents     Int           @default(0)
+  totalCents    Int
+  refundedCents Int           @default(0)
+  discountCents Int           @default(0) // taken off the subtotal before tax: a promotion or a POS discount
+  discountLabel String?
+  promoId       String?
+  payments      Json? // split payment breakdown: [{ method, cents }]
+  refundLog     Json? // counter refunds: [{ lineId, qty, cents, at }]
+  pickupCode       String?   // 6 digits, shown only to the player once a pickup order is Ready; the club must enter it at hand-over
+  pickupAttempts   Int       @default(0) // wrong codes entered so far; locks after 5
+  pickupVerifiedAt DateTime?
+  pickupVerifiedBy String?   // CODE | MANUAL (club admin checked in person)
+  feeCents      Int           @default(0) // Armerd platform fee
+  shipAddress   Json?
+  locationId    String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  lines         OrderLine[]
+  events        OrderEvent[]
+  delivery      Delivery?
+  returns       ReturnRequest[]
+  stringJobs    StringJob[]
+
+  @@index([clubId, status])
+  @@index([clubId, createdAt])
+  @@index([customerId, createdAt])
+  @@index([channel, status, createdAt])
+  @@index([membershipId])
+}
+
+model OrderLine {
+  id          String       @id @default(cuid())
+  orderId     String
+  order       Order        @relation(fields: [orderId], references: [id])
+  variantId   String
+  variant     Variant      @relation(fields: [variantId], references: [id])
+  name        String // snapshot at time of sale
+  qty         Int
+  unitCents   Int
+  stringJobId String?
+  returnLines ReturnLine[]
+
+  @@index([orderId])
+  @@index([variantId])
+}
+
+model OrderEvent {
+  id        String   @id @default(cuid())
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id])
+  message   String
+  actorKind String // PLAYER | STAFF | ADMIN | SYSTEM
+  actorName String?
+  createdAt DateTime @default(now())
+
+  @@index([orderId])
+}
+
+model StringJob {
+  id              String          @id @default(cuid())
+  clubId          String
+  club            Club            @relation(fields: [clubId], references: [id])
+  orderId         String?
+  order           Order?          @relation(fields: [orderId], references: [id])
+  customerName    String
+  customerId      String?
+  racquet         String
+  stringName      String
+  stringVariantId String?
+  metres          Int             @default(0)
+  tension         String
+  status          StringJobStatus @default(RECEIVED)
+  dueAt           DateTime?
+  notes           String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([orderId])
+}
+
+// A supplier the club buys stock from.
+model Vendor {
+  id             String          @id @default(cuid())
+  clubId         String
+  club           Club            @relation(fields: [clubId], references: [id])
+  name           String
+  email          String?
+  phone          String?
+  createdAt      DateTime        @default(now())
+  purchaseOrders PurchaseOrder[]
+
+  @@unique([clubId, name])
+}
+
+// A club reordering stock from a vendor: created as a draft, sent to the vendor (who confirms
+// and ships it via a no-login link), then checked in at the club, which is what actually moves
+// stock — see PurchaseOrderLine.qtyReceived and the RECEIVE stock movements it creates.
+model PurchaseOrder {
+  id             String               @id @default(cuid())
+  seq            Int                  @unique @default(autoincrement())
+  clubId         String
+  club           Club                 @relation(fields: [clubId], references: [id])
+  vendorId       String
+  vendor         Vendor               @relation(fields: [vendorId], references: [id])
+  status         PurchaseOrderStatus  @default(DRAFT)
+  note           String?
+  accessToken    String               @unique @default(cuid()) // lets the vendor open a status page with no account
+  totalCostCents Int                  @default(0)
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  lines          PurchaseOrderLine[]
+  events         PurchaseOrderEvent[]
+
+  @@index([clubId, status])
+}
+
+model PurchaseOrderLine {
+  id              String        @id @default(cuid())
+  purchaseOrderId String
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
+  variantId       String
+  variant         Variant       @relation(fields: [variantId], references: [id])
+  name            String // snapshot at order time
+  qtyOrdered      Int
+  qtyReceived     Int           @default(0)
+  costCents       Int // unit cost at order time
+
+  @@index([purchaseOrderId])
+}
+
+model PurchaseOrderEvent {
+  id              String        @id @default(cuid())
+  purchaseOrderId String
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
+  message         String
+  actorKind       String // STAFF | VENDOR | SYSTEM
+  actorName       String?
+  createdAt       DateTime      @default(now())
+}
+
+model ReturnRequest {
+  id          String            @id @default(cuid())
+  seq         Int               @unique @default(autoincrement())
+  clubId      String
+  club        Club              @relation(fields: [clubId], references: [id])
+  orderId     String
+  order       Order             @relation(fields: [orderId], references: [id])
+  status      ReturnStatus      @default(REQUESTED)
+  reason      String
+  note        String?
+  preferred   ReturnResolution  @default(REFUND)
+  condition   ReturnCondition?
+  resolution  ReturnResolution?
+  refundCents Int               @default(0)
+  createdAt   DateTime          @default(now())
+  decidedAt   DateTime?
+  lines       ReturnLine[]
+
+  @@index([clubId, status])
+  @@index([orderId])
+}
+
+model ReturnLine {
+  id          String    @id @default(cuid())
+  returnId    String
+  request     ReturnRequest @relation(fields: [returnId], references: [id])
+  orderLineId String
+  orderLine   OrderLine @relation(fields: [orderLineId], references: [id])
+  qty         Int
+
+  @@index([returnId])
+}
+
+model DamageLog {
+  id        String        @id @default(cuid())
+  clubId    String
+  club      Club          @relation(fields: [clubId], references: [id])
+  variantId String
+  variant   Variant       @relation(fields: [variantId], references: [id])
+  qty       Int
+  cause     String
+  outcome   DamageOutcome
+  costCents Int           @default(0)
+  userId    String?
+  createdAt DateTime      @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  actor     User?    @relation(fields: [actorId], references: [id])
+  actorKind String // STAFF | ADMIN | SYSTEM
+  clubId    String?
+  action    String
+  target    String?
+  reason    String?
+  data      Json?
+  createdAt DateTime @default(now())
+
+  @@index([clubId, createdAt])
+  @@index([actorId])
+  @@index([action, createdAt])
+  @@index([target])
+}
+
+// Armerd-wide master catalogue of standard items per sport. Clubs search it and "add to my shop"
+// with their own price and stock instead of typing every product in; adding creates a normal
+// Product + Variants + opening stock movement, which is live to players as soon as stock exists.
+model CatalogItem {
+  id             String   @id @default(cuid())
+  key            String   @unique // brand|name, lowercased
+  sport          String
+  category       String
+  brand          String
+  name           String
+  level          String?
+  description    String?
+  suggestedCents Int      // suggested retail price
+  variants       Json     @default("[]") // [{ options: { size: "US 9" } }]
+  attributes     Json     @default("{}")
+  allowStringing Boolean  @default(false)
+  active         Boolean  @default(true) // retired items stay on existing shelves but can't be added
+  createdAt      DateTime @default(now())
+
+  @@index([sport, category])
+}
+
+// A country Armerd operates in: its currency, default tax and delivery reach for new clubs, and an
+// approximate rate to USD so platform-wide totals can be added up across currencies.
+model Market {
+  code             String   @id // ISO country code
+  name             String
+  currency         String
+  fxToUsd          Float    @default(1) // 1 unit of currency = fxToUsd USD
+  taxBps           Int      @default(0)
+  deliveryRadiusMi Float    @default(15)
+  riderBaseCents    Int     @default(400) // paid to a rider per delivery, in this market's currency
+  riderPerMileCents Int     @default(100) // plus this per route mile
+  enabled          Boolean  @default(true)
+  updatedAt        DateTime @updatedAt
+}
+
+// Platform-wide knobs editable by Armerd admins (fee, SLA, defaults). See lib/settings.js.
+model PlatformSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+// A club asking for an item the master catalogue doesn't have. Admins approve (creating the item) or reject.
+model CatalogRequest {
+  id            String    @id @default(cuid())
+  clubId        String
+  club          Club      @relation(fields: [clubId], references: [id])
+  requestedById String?
+  brand         String
+  name          String
+  sport         String
+  category      String
+  notes         String?
+  status        String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  catalogItemId String?
+  adminNote     String?
+  createdAt     DateTime  @default(now())
+  resolvedAt    DateTime?
+
+  @@index([status, createdAt])
+}
+
+// What Armerd owes a club for a period: online sales less refunds less the platform fee.
+model Payout {
+  id          String    @id @default(cuid())
+  clubId      String
+  club        Club      @relation(fields: [clubId], references: [id])
+  periodStart DateTime
+  periodEnd   DateTime
+  currency    String
+  grossCents  Int
+  refundCents Int       @default(0)
+  feeCents    Int
+  netCents    Int
+  status      String    @default("PENDING") // PENDING | PAID | HELD
+  paidAt      DateTime?
+  note        String?
+  createdAt   DateTime  @default(now())
+
+  @@index([clubId, periodEnd])
+  @@index([status])
+}
+
+model Dispute {
+  id          String    @id @default(cuid())
+  clubId      String
+  club        Club      @relation(fields: [clubId], references: [id])
+  orderId     String?
+  amountCents Int
+  reason      String
+  status      String    @default("OPEN") // OPEN | WON | LOST
+  note        String?
+  createdAt   DateTime  @default(now())
+  resolvedAt  DateTime?
+
+  @@index([status, createdAt])
+}
+
+// Every shop search, so admins can see what players want and what no club stocks.
+model SearchLog {
+  id        String   @id @default(cuid())
+  q         String
+  country   String?
+  results   Int
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+// A player's saved delivery addresses.
+model SavedAddress {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  label     String   @default("Home")
+  line1     String
+  city      String
+  postcode  String
+  country   String
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+// What a player sees in the bell and on /me/notifications. Emails and texts are sent from the same events
+// (see lib/notifyUser.js); this row is the in-app copy.
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id])
+  kind      String // order | stringing | return | account
+  title     String
+  body      String?
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, createdAt])
+}
+
+// A day the club is closed: same-day delivery stops and players see a notice.
+model ClosedDay {
+  id     String @id @default(cuid())
+  clubId String
+  club   Club   @relation(fields: [clubId], references: [id])
+  date   String // YYYY-MM-DD in the club's timezone
+  note   String?
+
+  @@unique([clubId, date])
+}
+
+// What the club's team sees in the bell: new orders, cancellations, returns, low stock, late orders.
+model ClubAlert {
+  id        String    @id @default(cuid())
+  clubId    String
+  club      Club      @relation(fields: [clubId], references: [id])
+  kind      String // order | cancel | return | stock | late
+  title     String
+  body      String?
+  link      String?
+  key       String? // dedupes alerts raised lazily (e.g. "late:<orderId>")
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@unique([clubId, key])
+  @@index([clubId, createdAt])
+}
+
+// Sales and coupon codes. No code = applied automatically at checkout; with a code the player enters it.
+model Promotion {
+  id               String    @id @default(cuid())
+  clubId           String
+  club             Club      @relation(fields: [clubId], references: [id])
+  label            String
+  kind             String // PERCENT | AMOUNT
+  value            Int // percent (1-90) or amount in the club's currency cents
+  code             String? // uppercase; null = automatic
+  scope            String    @default("ALL") // ALL | SPORT | CATEGORY | BRAND
+  scopeValue       String?
+  minSubtotalCents Int       @default(0)
+  startsAt         DateTime?
+  endsAt           DateTime?
+  usageLimit       Int?
+  used             Int       @default(0)
+  active           Boolean   @default(true)
+  createdAt        DateTime  @default(now())
+
+  @@unique([clubId, code])
+}
+
+model ProductImage {
+  id        String   @id @default(cuid())
+  clubId    String
+  club      Club     @relation(fields: [clubId], references: [id])
+  productId String
+  product   Product  @relation(fields: [productId], references: [id])
+  url       String
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([productId, position])
+}
+
+// End-of-day cash count at the till.
+model CashUp {
+  id                String   @id @default(cuid())
+  clubId            String
+  club              Club     @relation(fields: [clubId], references: [id])
+  day               String // YYYY-MM-DD in the club's timezone
+  floatCents        Int      @default(0)
+  expectedCashCents Int
+  countedCashCents  Int
+  varianceCents     Int
+  cardCents         Int      @default(0)
+  note              String?
+  closedById        String?
+  createdAt         DateTime @default(now())
+
+  @@unique([clubId, day])
+}
+
+// A delivery partner. Armerd runs delivery: riders collect packed orders from clubs and take them to players.
+model Rider {
+  id         String   @id @default(cuid())
+  userId     String   @unique
+  user       User     @relation(fields: [userId], references: [id])
+  phone      String
+  vehicle    String   @default("BIKE") // BIKE | SCOOTER | CAR
+  country    String
+  city       String?
+  status     String   @default("PENDING") // PENDING | ACTIVE | SUSPENDED
+  online     Boolean  @default(false)
+  lat        Float?
+  lng        Float?
+  lastSeenAt DateTime?
+  createdAt  DateTime @default(now())
+  batches    DeliveryBatch[]
+  deliveries Delivery[]
+  payouts    RiderPayout[]
+
+  @@index([country, status, online])
+}
+
+// One rider trip carrying one or more orders. stops is the ordered route:
+// [{ type: 'PICKUP'|'DROP', deliveryId, clubId?, label, lat, lng }]
+model DeliveryBatch {
+  id            String    @id @default(cuid())
+  country       String
+  riderId       String?
+  rider         Rider?    @relation(fields: [riderId], references: [id])
+  status        String    @default("OPEN") // OPEN | ACCEPTED | IN_PROGRESS | DONE | CANCELLED
+  stops         Json      @default("[]")
+  routeMiles    Float     @default(0)
+  soloMiles     Float     @default(0) // what the same orders would cost as separate trips
+  estMinutes    Int       @default(0)
+  riderPayCents Int       @default(0)
+  soloPayCents  Int       @default(0)
+  currency      String    @default("USD")
+  acceptedAt    DateTime?
+  startedAt     DateTime?
+  completedAt   DateTime?
+  createdAt     DateTime  @default(now())
+  deliveries    Delivery[]
+  riderPayoutId String?
+  payout        RiderPayout? @relation(fields: [riderPayoutId], references: [id])
+
+  @@index([country, status])
+  @@index([riderId, status])
+}
+
+model Delivery {
+  id             String    @id @default(cuid())
+  orderId        String    @unique
+  order          Order     @relation(fields: [orderId], references: [id])
+  clubId         String
+  club           Club      @relation(fields: [clubId], references: [id])
+  country        String
+  status         String    @default("PENDING") // PENDING | READY | ASSIGNED | PICKED_UP | DELIVERED | FAILED | CANCELLED
+  batchId        String?
+  batch          DeliveryBatch? @relation(fields: [batchId], references: [id])
+  riderId        String?
+  rider          Rider?    @relation(fields: [riderId], references: [id])
+  pickupLat      Float?
+  pickupLng      Float?
+  dropLat        Float?
+  dropLng        Float?
+  dropArea       String?
+  soloMiles      Float     @default(0)
+  pickupPin      String    // 4 digits: the rider shows it to the club
+  pickupAttempts Int       @default(0)
+  dropPin        String    // 6 digits: the player shows it to the rider
+  dropAttempts   Int       @default(0)
+  readyAt        DateTime?
+  pickedUpAt     DateTime?
+  deliveredAt    DateTime?
+  failedReason   String?
+  failedNote     String?
+  createdAt      DateTime  @default(now())
+
+  @@index([status, country])
+  @@index([batchId])
+  @@index([riderId, status])
+  @@index([clubId])
+}
+
+// What Armerd owes a rider for finished trips, paid out in a batch (weekly in practice).
+model RiderPayout {
+  id          String    @id @default(cuid())
+  riderId     String
+  rider       Rider     @relation(fields: [riderId], references: [id])
+  currency    String
+  trips       Int
+  deliveries  Int
+  amountCents Int
+  periodStart DateTime
+  periodEnd   DateTime
+  status      String    @default("PENDING") // PENDING | PAID
+  paidAt      DateTime?
+  createdAt   DateTime  @default(now())
+  batches     DeliveryBatch[]
+
+  @@index([riderId, status])
+}
+
+// Players who asked to be told when the marketplace opens.
+model Waitlist {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  city      String?
+  createdAt DateTime @default(now())
+}

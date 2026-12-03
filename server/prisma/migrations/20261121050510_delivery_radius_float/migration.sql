@@ -1,0 +1,7 @@
+-- AlterTable
+ALTER TABLE "Club" ALTER COLUMN "deliveryRadiusMi" SET DEFAULT 15,
+ALTER COLUMN "deliveryRadiusMi" SET DATA TYPE DOUBLE PRECISION;
+
+-- AlterTable
+ALTER TABLE "Market" ALTER COLUMN "deliveryRadiusMi" SET DEFAULT 15,
+ALTER COLUMN "deliveryRadiusMi" SET DATA TYPE DOUBLE PRECISION;

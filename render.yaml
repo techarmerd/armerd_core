@@ -1,0 +1,38 @@
+# Render Blueprint: one click creates the database and the app, in the same region so queries are fast.
+# Render dashboard -> New -> Blueprint -> pick this repository. It asks for the values marked "sync: false".
+# If Render rejects a plan name, pick the nearest current plan in the dashboard (names change over time).
+databases:
+  - name: armerd-db
+    region: singapore          # closest Render region to India
+    plan: basic-256mb
+    databaseName: armerd
+    user: armerd
+    postgresMajorVersion: "16"
+
+services:
+  - type: web
+    name: armerd
+    runtime: docker
+    region: singapore
+    plan: starter
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - { key: NODE_ENV, value: production }
+      - { key: TZ, value: Asia/Kolkata }
+      - { key: TRUST_PROXY, value: "1" }
+      - { key: JOBS, value: "on" }
+      - { key: PAYMENTS, value: "off" }            # until a payment provider is connected
+      - { key: BOOTSTRAP, value: "on" }            # first-time setup on start; safe to repeat
+      - { key: BOOTSTRAP_MARKETS, value: IN }
+      - { key: BOOTSTRAP_ADMIN_NAME, value: Armerd Admin }
+      - { key: DATABASE_URL, fromDatabase: { name: armerd-db, property: connectionString } }
+      - { key: JWT_SECRET, generateValue: true }
+      - { key: APP_URL, sync: false }              # https://your-domain, or the https://armerd.onrender.com address at first
+      - { key: BOOTSTRAP_ADMIN_EMAIL, sync: false }
+      - { key: STORAGE, value: s3 }                # product photos need a bucket; local disk is wiped on every deploy
+      - { key: S3_BUCKET, sync: false }
+      - { key: S3_ENDPOINT, sync: false }          # Cloudflare R2: https://<account-id>.r2.cloudflarestorage.com (empty for AWS S3)
+      - { key: S3_PUBLIC_URL, sync: false }        # the bucket's public address
+      - { key: AWS_ACCESS_KEY_ID, sync: false }
+      - { key: AWS_SECRET_ACCESS_KEY, sync: false }

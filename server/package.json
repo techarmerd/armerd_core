@@ -1,0 +1,47 @@
+{
+  "name": "armerd-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --env-file=.env src/index.js",
+    "start": "node --env-file-if-exists=.env src/index.js",
+    "db:push": "prisma db push",
+    "db:migrate": "prisma migrate dev",
+    "db:seed": "node --env-file=.env prisma/seed.js",
+    "db:catalog": "node --env-file=.env prisma/add-catalog.js",
+    "db:masters": "node --env-file=.env prisma/seed-masters.js",
+    "db:clubs": "node --env-file=.env prisma/seed-clubs.js",
+    "db:delivery": "node --env-file=.env prisma/seed-delivery.js",
+    "db:platform": "node --env-file=.env prisma/seed-platform.js",
+    "db:reset": "prisma db push --force-reset && node --env-file=.env prisma/seed.js",
+    "check": "node --check src/index.js",
+    "db:deploy": "prisma migrate deploy",
+    "db:bootstrap": "node --env-file=.env prisma/bootstrap.js",
+    "postinstall": "prisma generate",
+    "vercel-build": "sh -c 'if [ -n \"$DIRECT_URL\" ]; then DATABASE_URL=\"$DIRECT_URL\" prisma migrate deploy; fi; prisma generate'"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1175.0",
+    "@prisma/client": "^6.16.0",
+    "bcryptjs": "^3.0.2",
+    "cors": "^2.8.5",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
+    "jsonwebtoken": "^9.0.2",
+    "pino": "^10.4.0",
+    "pino-http": "^11.0.0",
+    "prisma": "^6.16.0",
+    "qrcode": "^1.5.4",
+    "zod": "^3.25.76"
+  },
+  "engines": {
+    "node": "22.x"
+  },
+  "allowScripts": {
+    "@prisma/client@6.19.3": true,
+    "prisma@6.19.3": true,
+    "@prisma/engines@6.19.3": true
+  }
+}

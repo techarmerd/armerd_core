@@ -1,0 +1,143 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { prisma } from '../lib/db.js';
+import { parse, notFound, badRequest } from '../lib/http.js';
+import { roles } from '../lib/auth.js';
+import { audit } from '../lib/audit.js';
+import { stockFor } from '../lib/stock.js';
+import { presentOrder, orderInclude } from '../lib/orders.js';
+
+const r = Router({ mergeParams: true });
+const manage = roles('OWNER', 'STAFF');
+const ownerOnly = roles('OWNER'); // credit limits, bulk imports and statement runs
+
+// ---------- Members ----------
+r.get('/members', async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  const where = { clubId: req.club.id, isMember: true };
+  if (q) where.OR = [{ name: { contains: q, mode: 'insensitive' } }, { memberNo: { contains: q, mode: 'insensitive' } }, { email: { contains: q, mode: 'insensitive' } }];
+  const members = await prisma.membership.findMany({ where, orderBy: [{ balanceCents: 'desc' }, { name: 'asc' }], take: 300, include: { user: { select: { id: true } } } });
+  const totals = await prisma.membership.aggregate({ where: { clubId: req.club.id, isMember: true }, _sum: { balanceCents: true }, _count: { _all: true } });
+  res.json({ members, owedCents: totals._sum.balanceCents || 0, count: totals._count._all });
+});
+
+const memberSchema = z.object({
+  memberNo: z.string().trim().min(1),
+  name: z.string().trim().min(2),
+  email: z.string().trim().email().optional().or(z.literal('')),
+  limitCents: z.number().int().min(0).optional()
+});
+
+r.post('/members', manage, async (req, res) => {
+  const b = parse(memberSchema, req.body);
+  const m = await prisma.membership.create({ data: { clubId: req.club.id, memberNo: b.memberNo, name: b.name, email: b.email || null, limitCents: b.limitCents ?? 30000 } });
+  await audit(req, { clubId: req.club.id, action: 'member.created', target: b.memberNo });
+  res.status(201).json(m);
+});
+
+r.post('/members/import', ownerOnly, async (req, res) => {
+  const { rows } = parse(z.object({ rows: z.array(memberSchema).min(1).max(10000) }), req.body);
+  const result = await prisma.membership.createMany({
+    data: rows.map((b) => ({ clubId: req.club.id, memberNo: b.memberNo, name: b.name, email: b.email || null, limitCents: b.limitCents ?? 30000 })),
+    skipDuplicates: true
+  });
+  await audit(req, { clubId: req.club.id, action: 'members.imported', data: { count: result.count } });
+  res.json({ imported: result.count, skipped: rows.length - result.count });
+});
+
+r.get('/members/:id', async (req, res) => {
+  const m = await prisma.membership.findFirst({
+    where: { id: req.params.id, clubId: req.club.id },
+    include: { entries: { orderBy: { createdAt: 'desc' }, take: 100 }, statements: { orderBy: { createdAt: 'desc' } } }
+  });
+  if (!m) throw notFound('Member not found');
+  res.json(m);
+});
+
+r.patch('/members/:id', ownerOnly, async (req, res) => {
+  const b = parse(z.object({ limitCents: z.number().int().min(0).optional(), name: z.string().trim().min(2).optional(), email: z.string().email().optional() }), req.body);
+  const m = await prisma.membership.updateMany({ where: { id: req.params.id, clubId: req.club.id }, data: b });
+  if (!m.count) throw notFound('Member not found');
+  res.json({ ok: true });
+});
+
+// Records money received against a member account (card on file, cash at desk, bank transfer).
+r.post('/members/:id/payments', async (req, res) => {
+  const b = parse(z.object({ amountCents: z.number().int().positive(), method: z.enum(['CARD', 'CASH', 'TRANSFER']) }), req.body);
+  const m = await prisma.membership.findFirst({ where: { id: req.params.id, clubId: req.club.id } });
+  if (!m) throw notFound('Member not found');
+  if (b.amountCents > m.balanceCents) throw badRequest('That is more than the account owes');
+  await prisma.$transaction([
+    prisma.accountEntry.create({ data: { membershipId: m.id, amountCents: -b.amountCents, description: 'Payment · ' + b.method.toLowerCase() } }),
+    prisma.membership.update({ where: { id: m.id }, data: { balanceCents: { decrement: b.amountCents } } }),
+    prisma.statement.updateMany({ where: { membershipId: m.id, status: 'OPEN', totalCents: { lte: b.amountCents } }, data: { status: 'PAID' } })
+  ]);
+  await audit(req, { clubId: req.club.id, action: 'member.payment', target: m.memberNo, data: b });
+  res.json({ ok: true });
+});
+
+// ---------- Statements ----------
+// Groups every not-yet-billed account entry into one statement per member with a balance.
+r.post('/statements/run', ownerOnly, async (req, res) => {
+  const members = await prisma.membership.findMany({ where: { clubId: req.club.id, isMember: true, balanceCents: { gt: 0 } } });
+  let created = 0;
+  for (const m of members) {
+    await prisma.$transaction(async (tx) => {
+      const st = await tx.statement.create({ data: { clubId: req.club.id, membershipId: m.id, totalCents: m.balanceCents } });
+      await tx.accountEntry.updateMany({ where: { membershipId: m.id, statementId: null }, data: { statementId: st.id } });
+    });
+    created++;
+  }
+  await audit(req, { clubId: req.club.id, action: 'statements.run', data: { created } });
+  res.json({ created });
+});
+
+r.get('/statements', async (req, res) => {
+  res.json(await prisma.statement.findMany({
+    where: { clubId: req.club.id }, orderBy: { createdAt: 'desc' }, take: 300,
+    include: { membership: { select: { name: true, memberNo: true } } }
+  }));
+});
+
+// ---------- Dashboard ----------
+r.get('/dashboard', async (req, res) => {
+  const clubId = req.club.id;
+  const startToday = new Date(); startToday.setHours(0, 0, 0, 0);
+  const start7 = new Date(startToday); start7.setDate(start7.getDate() - 6);
+
+  const [recent7, openOnline, stringing, variants, recent, returnsOpen] = await Promise.all([
+    prisma.order.findMany({ where: { clubId, createdAt: { gte: start7 }, status: { not: 'CANCELLED' } }, select: { createdAt: true, totalCents: true, channel: true, paymentMethod: true } }),
+    prisma.order.count({ where: { clubId, channel: 'ONLINE', status: { in: ['NEW', 'PICKING', 'READY'] } } }),
+    prisma.stringJob.groupBy({ by: ['status'], where: { clubId, status: { not: 'COLLECTED' } }, _count: { _all: true } }),
+    prisma.variant.findMany({ where: { clubId, isService: false, product: { archived: false } }, include: { product: { select: { name: true } } } }),
+    prisma.order.findMany({ where: { clubId }, orderBy: { createdAt: 'desc' }, take: 8, include: orderInclude }),
+    prisma.returnRequest.count({ where: { clubId, status: { in: ['REQUESTED', 'RECEIVED'] } } })
+  ]);
+
+  const days = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(start7); d.setDate(d.getDate() + i);
+    days.push({ day: d.toLocaleDateString('en-US', { weekday: 'short' }), date: d.toDateString(), POS: 0, ONLINE: 0, ACCOUNT: 0 });
+  }
+  const today = { total: 0, POS: 0, ONLINE: 0, ACCOUNT: 0, count: 0 };
+  for (const o of recent7) {
+    const key = o.paymentMethod === 'ACCOUNT' ? 'ACCOUNT' : o.channel;
+    const day = days.find((d) => d.date === o.createdAt.toDateString());
+    if (day) day[key] += o.totalCents;
+    if (o.createdAt >= startToday) { today.total += o.totalCents; today[key] += o.totalCents; today.count++; }
+  }
+  const stock = await stockFor(clubId, variants.map((v) => v.id));
+  const low = variants
+    .map((v) => ({ id: v.id, productId: v.productId, name: v.product.name, options: v.options, sku: v.sku, unit: v.unit, stock: stock[v.id]?.total ?? 0, reorderPoint: v.reorderPoint }))
+    .filter((v) => v.stock <= v.reorderPoint)
+    .sort((a, b) => a.stock - b.stock);
+
+  res.json({
+    today, days, openOnline, returnsOpen,
+    stringing: Object.fromEntries(stringing.map((s) => [s.status, s._count._all])),
+    lowStock: low.slice(0, 8), lowStockCount: low.length,
+    recent: recent.map(presentOrder)
+  });
+});
+
+export default r;
