@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/db.js';
-import { parse, notFound, badRequest } from '../lib/http.js';
+import { parse, notFound, badRequest, forbidden } from '../lib/http.js';
+import { getClubModules, requireModule } from '../lib/features.js';
 import { roles, actorName } from '../lib/auth.js';
 import { audit } from '../lib/audit.js';
 import { defaultLocationId } from '../lib/stock.js';
@@ -29,6 +30,10 @@ const saleSchema = z.object({
 
 r.post('/pos/sale', roles('OWNER', 'STAFF'), async (req, res) => {
   const body = parse(saleSchema, req.body);
+  const mods = await getClubModules();
+  if (!mods.members && (body.membershipId || body.paymentMethod === 'ACCOUNT' || body.payments?.some((p) => p.method === 'ACCOUNT'))) {
+    throw forbidden('Members & billing is currently locked.');
+  }
   const locationId = body.locationId || (await defaultLocationId(req.club.id));
   let membership = null;
   if (body.membershipId) {
@@ -47,7 +52,7 @@ r.post('/pos/sale', roles('OWNER', 'STAFF'), async (req, res) => {
   res.status(201).json(presentOrder(full));
 });
 
-r.get('/pos/members', async (req, res) => {
+r.get('/pos/members', requireModule('members'), async (req, res) => {
   const q = String(req.query.q || '').trim();
   if (q.length < 2) return res.json([]);
   res.json(await prisma.membership.findMany({
@@ -57,7 +62,7 @@ r.get('/pos/members', async (req, res) => {
 });
 
 // ---------- Orders ----------
-r.get('/orders', async (req, res) => {
+r.get('/orders', requireModule('orders'), async (req, res) => {
   const { status, channel, q } = req.query;
   const where = { clubId: req.club.id };
   if (status === 'OPEN') where.status = { in: ['NEW', 'PICKING', 'READY', 'SHIPPED'] };
@@ -69,7 +74,7 @@ r.get('/orders', async (req, res) => {
   res.json({ orders: orders.map(presentOrder), counts: Object.fromEntries(counts.map((c) => [c.status, c._count._all])) });
 });
 
-r.get('/orders/:id', async (req, res) => {
+r.get('/orders/:id', requireModule('orders'), async (req, res) => {
   const o = await prisma.order.findFirst({ where: { id: req.params.id, clubId: req.club.id }, include: orderInclude });
   if (!o) throw notFound('Order not found');
   res.json(presentOrder(o));
@@ -90,7 +95,7 @@ r.get('/orders/:id/print', async (req, res) => {
   res.json({ doc, paper, columns: width, base64: bytes.toString('base64'), preview });
 });
 
-r.post('/orders/:id/advance', async (req, res) => {
+r.post('/orders/:id/advance', requireModule('orders'), async (req, res) => {
   const body = parse(z.object({ collectWith: z.enum(['CARD', 'CASH']).optional(), note: z.string().optional(), pickupCode: z.string().max(20).optional(), riderPin: z.string().max(10).optional(), manualReason: z.string().max(200).optional() }), req.body || {});
   const o = await prisma.order.findFirst({ where: { id: req.params.id, clubId: req.club.id } });
   if (!o) throw notFound('Order not found');
@@ -100,7 +105,7 @@ r.post('/orders/:id/advance', async (req, res) => {
   res.json(presentOrder(full));
 });
 
-r.post('/orders/:id/cancel', roles('OWNER', 'STAFF'), async (req, res) => {
+r.post('/orders/:id/cancel', requireModule('orders'), roles('OWNER', 'STAFF'), async (req, res) => {
   const { reason } = parse(z.object({ reason: z.string().trim().min(3, 'Give a reason') }), req.body);
   const o = await prisma.order.findFirst({ where: { id: req.params.id, clubId: req.club.id } });
   if (!o) throw notFound('Order not found');

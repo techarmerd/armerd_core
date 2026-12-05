@@ -8,6 +8,7 @@ import { SETTING_DEFS, getSettings, clearSettingsCache } from '../lib/settings.j
 import { fxRates, toInr } from '../lib/fx.js';
 import { computePeriod, weekStart, parseWeek, weekLabel, makePayout } from '../lib/finance.js';
 import { getSlabs, checkSlabs, DEFAULT_SLABS, SLAB_KEY } from '../lib/commission.js';
+import { getClubModules, setClubModules, MODULE_LABELS } from '../lib/features.js';
 import { toCsv, sendCsv } from '../lib/csv.js';
 
 const r = Router();
@@ -70,6 +71,24 @@ r.put('/settings', needs('settings'), async (req, res) => {
   clearSettingsCache();
   await audit(req, { action: 'admin.settings_changed', target: Object.keys(body).join(', '), data: Object.fromEntries(Object.entries(body).filter(([k, v]) => before[k] !== v).map(([k, v]) => [k, { from: before[k], to: v }])) });
   res.json({ ok: true });
+});
+
+// ================= Club portal modules (lock / unlock) =================
+r.get('/modules', async (_req, res) => {
+  res.json({ modules: await getClubModules(), labels: MODULE_LABELS });
+});
+
+r.put('/modules', needs('settings'), async (req, res) => {
+  const why = reason(req);
+  const b = parse(z.object({
+    orders: z.boolean().optional(),
+    members: z.boolean().optional(),
+    onlineStore: z.boolean().optional()
+  }), req.body);
+  const before = await getClubModules();
+  const after = await setClubModules(b);
+  await audit(req, { action: 'admin.modules_changed', target: 'Club modules', data: { before, after, reason: why } });
+  res.json({ ok: true, modules: after });
 });
 
 // ================= Commission slabs =================

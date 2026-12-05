@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { useMarketplace } from '../../marketplace.jsx';
 import { useApi, Loading, ErrorBox } from '../../components/ui.jsx';
 import { money, when, titleCase } from '../../format.js';
 
@@ -12,6 +13,7 @@ const readPaper = () => { try { return localStorage.getItem(PAPER_KEY) === 'A4' 
 
 export default function Receipt() {
   const { clubId, orderId } = useParams();
+  const { modules: mods = {} } = useMarketplace();
   const [params, setParams] = useSearchParams();
   const doc = params.get('doc') === 'slip' ? 'slip' : 'receipt';
   const [paper, setPaper] = useState(readPaper);
@@ -36,7 +38,7 @@ export default function Receipt() {
         <div className="row" style={{ justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
           <button className="btn primary" onClick={() => window.print()}>{doc === 'slip' ? 'Print packing slip' : 'Print receipt'}</button>
           {delivery && <button className="btn" onClick={() => setParams(doc === 'slip' ? {} : { doc: 'slip' })}>{doc === 'slip' ? 'Show receipt' : 'Show packing slip'}</button>}
-          <Link className="btn" to={`/club/${clubId}/orders`}>Back to orders</Link>
+          {mods.orders ? <Link className="btn" to={`/club/${clubId}/orders`}>Back to orders</Link> : <Link className="btn" to={`/club/${clubId}/pos`}>Back to POS</Link>}
         </div>
         <div className="chips" role="group" aria-label="Paper size">
           <button className={'chip ' + (paper === '80' ? 'on' : '')} onClick={() => setPaper('80')}>80 mm receipt roll</button>

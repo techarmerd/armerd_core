@@ -9,6 +9,7 @@ import { parse, badRequest } from '../lib/http.js';
 import { requireAuth, roles } from '../lib/auth.js';
 import { audit } from '../lib/audit.js';
 import { payments } from '../lib/payments.js';
+import { getClubModules } from '../lib/features.js';
 
 // ---- Routes that do not need an existing club ----
 export const clubsPublic = Router();
@@ -63,11 +64,12 @@ clubsPublic.get('/templates', async (_req, res) => {
 export const clubScoped = Router({ mergeParams: true });
 
 export async function onboardingChecklist(clubId) {
-  const [club, products, staff, members] = await Promise.all([
+  const [club, products, staff, members, mods] = await Promise.all([
     prisma.club.findUnique({ where: { id: clubId } }),
     prisma.product.count({ where: { clubId, archived: false, NOT: { category: 'Service' } } }),
     prisma.clubStaff.count({ where: { clubId } }),
-    prisma.membership.count({ where: { clubId, isMember: true } })
+    prisma.membership.count({ where: { clubId, isMember: true } }),
+    getClubModules()
   ]);
   return [
     { key: 'details', label: 'Club details', done: true, required: true },
@@ -77,7 +79,7 @@ export async function onboardingChecklist(clubId) {
     { key: 'payments', label: 'Payments & payouts', done: !!club.stripeAccountId, required: config.payments !== 'off', detail: config.payments === 'off' ? 'Not needed until online payments open' : undefined },
     { key: 'inventory', label: 'Import inventory', done: products > 0, required: true, detail: products + ' products' },
     { key: 'staff', label: 'Invite staff', done: staff > 1, required: false, detail: staff + ' people' },
-    { key: 'members', label: 'Import members', done: members > 0, required: false, detail: members + ' members' }
+    ...(mods.members ? [{ key: 'members', label: 'Import members', done: members > 0, required: false, detail: members + ' members' }] : [])
   ];
 }
 

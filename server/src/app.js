@@ -7,6 +7,7 @@ import { config } from './lib/config.js';
 import { logger } from './lib/logger.js';
 import { prisma } from './lib/db.js';
 import { getMarketplace, marketplaceGate } from './lib/marketplace.js';
+import { getClubModules } from './lib/features.js';
 import cron from './routes/cron.js';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -54,8 +55,8 @@ app.use('/api/clubs', clubsPublic);
 app.use('/api/clubs/:clubId', clubAccess, clubScoped, inventory, orders, stringing, returns, billing, purchasing, clubOps);
 // Public facts the web app needs before anything else, and the waiting list. Open even while the marketplace is closed.
 app.get('/api/store/config', async (_req, res) => {
-  const m = await getMarketplace();
-  res.json({ marketplaceOpen: m.open, cardPayments: config.payments !== 'off' });
+  const [m, clubModules] = await Promise.all([getMarketplace(), getClubModules()]);
+  res.json({ marketplaceOpen: m.open, cardPayments: config.payments !== 'off', clubModules });
 });
 app.post('/api/store/waitlist', async (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase();
