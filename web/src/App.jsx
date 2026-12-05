@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { PORTAL, ownerOf, isAllowed, originFor } from './portal.js';
 import { useMarketplace } from './marketplace.jsx';
 import { useAuth, homeFor } from './auth.jsx';
-import { ClubLayout, AdminLayout, StoreLayout, RequireAuth, OwnerOnly } from './components/Layouts.jsx';
+import { ClubLayout, AdminLayout, StoreLayout, RequireAuth, OwnerOnly, ModuleGate } from './components/Layouts.jsx';
 import { Loading } from './components/ui.jsx';
 
 import Landing from './pages/marketing/Landing.jsx';
@@ -127,7 +127,7 @@ export default function App() {
       <Route path="/club/:clubId" element={<RequireAuth><ClubLayout /></RequireAuth>}>
         <Route index element={<Dashboard />} />
         <Route path="setup" element={<OwnerOnly><Setup /></OwnerOnly>} />
-        <Route path="orders" element={<Orders />} />
+        <Route path="orders" element={<ModuleGate name="orders" label="Orders & fulfilment"><Orders /></ModuleGate>} />
         <Route path="stringing" element={<Stringing />} />
         <Route path="inventory" element={<Inventory />} />
         <Route path="inventory/new" element={<ProductForm />} />
@@ -138,10 +138,10 @@ export default function App() {
         <Route path="reports" element={<Reports />} />
         <Route path="promotions" element={<Promotions />} />
         <Route path="cash-up" element={<CashUp />} />
-        <Route path="store" element={<OwnerOnly><StoreSettings /></OwnerOnly>} />
+        <Route path="store" element={<OwnerOnly><ModuleGate name="onlineStore" label="Online store"><StoreSettings /></ModuleGate></OwnerOnly>} />
         <Route path="payouts" element={<OwnerOnly><ClubPayouts /></OwnerOnly>} />
         <Route path="returns" element={<Returns />} />
-        <Route path="members" element={<Members />} />
+        <Route path="members" element={<ModuleGate name="members" label="Members & billing"><Members /></ModuleGate>} />
         <Route path="team" element={<OwnerOnly><Team /></OwnerOnly>} />
       </Route>
 

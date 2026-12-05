@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useClub } from '../../components/Layouts.jsx';
+import { useMarketplace } from '../../marketplace.jsx';
 import { useApi, Loading, ErrorBox, Kpi, StatusPill, Pill, Empty } from '../../components/ui.jsx';
 import { money, optText, when } from '../../format.js';
 
@@ -29,6 +30,7 @@ function SalesChart({ days }) {
 
 export default function Dashboard() {
   const { club, base } = useClub();
+  const { modules: mods = {} } = useMarketplace();
   const { data, error } = useApi('/clubs/' + club.id + '/dashboard');
   if (error) return <ErrorBox error={error} />;
   if (!data) return <Loading />;
@@ -42,7 +44,7 @@ export default function Dashboard() {
       </div>
       <div className="grid g4">
         <Kpi label="Sales today" value={money(data.today.total)} note={`In store ${money(data.today.POS)} · Online ${money(data.today.ONLINE)} · Account ${money(data.today.ACCOUNT)}`} />
-        <Kpi label="Online orders to fulfil" value={data.openOnline} note={<Link to={base + '/orders'}>Open orders</Link>} />
+        <Kpi label="Online orders to fulfil" value={data.openOnline} note={mods.orders ? <Link to={base + '/orders'}>Open orders</Link> : 'Orders locked'} />
         <Kpi label="Stringing queue" value={(s.RECEIVED || 0) + (s.IN_PROGRESS || 0) + (s.READY || 0)} note={`${s.READY || 0} ready for pickup`} />
         <Kpi label="Low stock variants" value={data.lowStockCount} note={data.returnsOpen ? `${data.returnsOpen} returns to handle` : 'At or below reorder point'} />
       </div>
@@ -65,7 +67,7 @@ export default function Dashboard() {
         </div>
       </div>
       <div className="card">
-        <div className="card-head"><h2>Recent orders</h2><Link className="small" to={base + '/orders'}>All orders</Link></div>
+        <div className="card-head"><h2>Recent orders</h2>{mods.orders && <Link className="small" to={base + '/orders'}>All orders</Link>}</div>
         <div className="table-wrap">
           <table className="t">
             <thead><tr><th>Order</th><th>Channel</th><th>Customer</th><th>Items</th><th className="num">Total</th><th>Status</th><th>When</th></tr></thead>
