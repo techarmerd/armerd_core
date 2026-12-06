@@ -9,11 +9,14 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+  schemas  = ["public", "admin", "club"]
 }
 
 enum StaffRole {
   OWNER
   STAFF
+
+  @@schema("club")
 }
 
 enum ClubStatus {
@@ -21,17 +24,23 @@ enum ClubStatus {
   REVIEW
   LIVE
   PAUSED
+
+  @@schema("club")
 }
 
 enum Channel {
   POS
   ONLINE
+
+  @@schema("club")
 }
 
 enum Fulfilment {
   IN_STORE
   PICKUP
   SHIP
+
+  @@schema("club")
 }
 
 enum OrderStatus {
@@ -41,6 +50,8 @@ enum OrderStatus {
   SHIPPED
   COMPLETED
   CANCELLED
+
+  @@schema("club")
 }
 
 enum PaymentMethod {
@@ -49,6 +60,8 @@ enum PaymentMethod {
   ACCOUNT
   PAY_AT_PICKUP
   SPLIT
+
+  @@schema("club")
 }
 
 enum PaymentStatus {
@@ -56,6 +69,8 @@ enum PaymentStatus {
   PAID
   REFUNDED
   PARTIALLY_REFUNDED
+
+  @@schema("club")
 }
 
 enum MoveReason {
@@ -66,6 +81,8 @@ enum MoveReason {
   DAMAGE
   STRING_USE
   CANCEL
+
+  @@schema("club")
 }
 
 enum PurchaseOrderStatus {
@@ -75,6 +92,8 @@ enum PurchaseOrderStatus {
   SHIPPED   // vendor says it's on the way (may be partially received already)
   RECEIVED  // every line is fully checked in
   CANCELLED
+
+  @@schema("club")
 }
 
 enum StringJobStatus {
@@ -82,6 +101,8 @@ enum StringJobStatus {
   IN_PROGRESS
   READY
   COLLECTED
+
+  @@schema("club")
 }
 
 enum ReturnStatus {
@@ -89,6 +110,8 @@ enum ReturnStatus {
   RECEIVED
   APPROVED
   REJECTED
+
+  @@schema("club")
 }
 
 enum ReturnCondition {
@@ -96,6 +119,8 @@ enum ReturnCondition {
   OPEN_BOX
   DAMAGED
   DEFECTIVE
+
+  @@schema("club")
 }
 
 enum ReturnResolution {
@@ -103,12 +128,16 @@ enum ReturnResolution {
   STORE_CREDIT
   EXCHANGE
   NONE
+
+  @@schema("club")
 }
 
 enum DamageOutcome {
   WRITE_OFF
   VENDOR_CLAIM
   CARRIER_CLAIM
+
+  @@schema("club")
 }
 
 model User {
@@ -136,6 +165,8 @@ model User {
   orders       Order[]      @relation("CustomerOrders")
   audits       AuditLog[]
   rider        Rider?
+
+  @@schema("public")
 }
 
 model Club {
@@ -195,6 +226,8 @@ model Club {
   returns          ReturnRequest[]
   damages          DamageLog[]
   statements       Statement[]
+
+  @@schema("club")
 }
 
 model Location {
@@ -204,6 +237,8 @@ model Location {
   name      String
   isDefault Boolean         @default(false)
   movements StockMovement[]
+
+  @@schema("club")
 }
 
 model ClubStaff {
@@ -215,6 +250,7 @@ model ClubStaff {
   role   StaffRole
 
   @@unique([clubId, userId])
+  @@schema("club")
 }
 
 // A player's relationship with one club. isMember=false means a guest shopper.
@@ -242,6 +278,7 @@ model Membership {
   @@unique([clubId, memberNo])
   @@unique([clubId, userId])
   @@index([userId])
+  @@schema("club")
 }
 
 model AccountEntry {
@@ -256,6 +293,7 @@ model AccountEntry {
   createdAt    DateTime   @default(now())
 
   @@index([membershipId, createdAt])
+  @@schema("club")
 }
 
 model Statement {
@@ -268,6 +306,8 @@ model Statement {
   status       String         @default("OPEN") // OPEN | PAID
   createdAt    DateTime       @default(now())
   entries      AccountEntry[]
+
+  @@schema("club")
 }
 
 model CategoryTemplate {
@@ -277,6 +317,8 @@ model CategoryTemplate {
   attributes     Json // [{ key, label, options? }]
   variantOptions Json // ["weight","grip"]
   products       Product[]
+
+  @@schema("admin")
 }
 
 model Product {
@@ -299,6 +341,7 @@ model Product {
   images         ProductImage[]
 
   @@index([clubId, archived])
+  @@schema("club")
 }
 
 model Variant {
@@ -322,6 +365,7 @@ model Variant {
 
   @@unique([clubId, sku])
   @@index([productId])
+  @@schema("club")
 }
 
 model StockMovement {
@@ -342,6 +386,7 @@ model StockMovement {
   @@index([clubId, variantId])
   @@index([variantId])
   @@index([clubId, createdAt])
+  @@schema("club")
 }
 
 model Order {
@@ -390,6 +435,7 @@ model Order {
   @@index([customerId, createdAt])
   @@index([channel, status, createdAt])
   @@index([membershipId])
+  @@schema("club")
 }
 
 model OrderLine {
@@ -406,6 +452,7 @@ model OrderLine {
 
   @@index([orderId])
   @@index([variantId])
+  @@schema("club")
 }
 
 model OrderEvent {
@@ -418,6 +465,7 @@ model OrderEvent {
   createdAt DateTime @default(now())
 
   @@index([orderId])
+  @@schema("club")
 }
 
 model StringJob {
@@ -440,6 +488,7 @@ model StringJob {
   updatedAt       DateTime        @updatedAt
 
   @@index([orderId])
+  @@schema("club")
 }
 
 // A supplier the club buys stock from.
@@ -454,6 +503,7 @@ model Vendor {
   purchaseOrders PurchaseOrder[]
 
   @@unique([clubId, name])
+  @@schema("club")
 }
 
 // A club reordering stock from a vendor: created as a draft, sent to the vendor (who confirms
@@ -476,6 +526,7 @@ model PurchaseOrder {
   events         PurchaseOrderEvent[]
 
   @@index([clubId, status])
+  @@schema("club")
 }
 
 model PurchaseOrderLine {
@@ -490,6 +541,7 @@ model PurchaseOrderLine {
   costCents       Int // unit cost at order time
 
   @@index([purchaseOrderId])
+  @@schema("club")
 }
 
 model PurchaseOrderEvent {
@@ -500,6 +552,8 @@ model PurchaseOrderEvent {
   actorKind       String // STAFF | VENDOR | SYSTEM
   actorName       String?
   createdAt       DateTime      @default(now())
+
+  @@schema("club")
 }
 
 model ReturnRequest {
@@ -522,6 +576,7 @@ model ReturnRequest {
 
   @@index([clubId, status])
   @@index([orderId])
+  @@schema("club")
 }
 
 model ReturnLine {
@@ -533,6 +588,7 @@ model ReturnLine {
   qty         Int
 
   @@index([returnId])
+  @@schema("club")
 }
 
 model DamageLog {
@@ -547,6 +603,8 @@ model DamageLog {
   costCents Int           @default(0)
   userId    String?
   createdAt DateTime      @default(now())
+
+  @@schema("club")
 }
 
 model AuditLog {
@@ -565,6 +623,7 @@ model AuditLog {
   @@index([actorId])
   @@index([action, createdAt])
   @@index([target])
+  @@schema("admin")
 }
 
 // Armerd-wide master catalogue of standard items per sport. Clubs search it and "add to my shop"
@@ -587,6 +646,7 @@ model CatalogItem {
   createdAt      DateTime @default(now())
 
   @@index([sport, category])
+  @@schema("admin")
 }
 
 // A country Armerd operates in: its currency, default tax and delivery reach for new clubs, and an
@@ -602,6 +662,8 @@ model Market {
   riderPerMileCents Int     @default(100) // plus this per route mile
   enabled          Boolean  @default(true)
   updatedAt        DateTime @updatedAt
+
+  @@schema("admin")
 }
 
 // Platform-wide knobs editable by Armerd admins (fee, SLA, defaults). See lib/settings.js.
@@ -609,6 +671,8 @@ model PlatformSetting {
   key       String   @id
   value     Json
   updatedAt DateTime @updatedAt
+
+  @@schema("admin")
 }
 
 // A club asking for an item the master catalogue doesn't have. Admins approve (creating the item) or reject.
@@ -629,6 +693,7 @@ model CatalogRequest {
   resolvedAt    DateTime?
 
   @@index([status, createdAt])
+  @@schema("admin")
 }
 
 // What Armerd owes a club for a period: online sales less refunds less the platform fee.
@@ -650,6 +715,7 @@ model Payout {
 
   @@index([clubId, periodEnd])
   @@index([status])
+  @@schema("admin")
 }
 
 model Dispute {
@@ -665,6 +731,7 @@ model Dispute {
   resolvedAt  DateTime?
 
   @@index([status, createdAt])
+  @@schema("admin")
 }
 
 // Every shop search, so admins can see what players want and what no club stocks.
@@ -676,6 +743,7 @@ model SearchLog {
   createdAt DateTime @default(now())
 
   @@index([createdAt])
+  @@schema("admin")
 }
 
 // A player's saved delivery addresses.
@@ -692,6 +760,7 @@ model SavedAddress {
   createdAt DateTime @default(now())
 
   @@index([userId])
+  @@schema("public")
 }
 
 // What a player sees in the bell and on /me/notifications. Emails and texts are sent from the same events
@@ -708,6 +777,7 @@ model Notification {
   createdAt DateTime  @default(now())
 
   @@index([userId, createdAt])
+  @@schema("public")
 }
 
 // A day the club is closed: same-day delivery stops and players see a notice.
@@ -719,6 +789,7 @@ model ClosedDay {
   note   String?
 
   @@unique([clubId, date])
+  @@schema("club")
 }
 
 // What the club's team sees in the bell: new orders, cancellations, returns, low stock, late orders.
@@ -736,6 +807,7 @@ model ClubAlert {
 
   @@unique([clubId, key])
   @@index([clubId, createdAt])
+  @@schema("club")
 }
 
 // Sales and coupon codes. No code = applied automatically at checkout; with a code the player enters it.
@@ -758,6 +830,7 @@ model Promotion {
   createdAt        DateTime  @default(now())
 
   @@unique([clubId, code])
+  @@schema("club")
 }
 
 model ProductImage {
@@ -771,6 +844,7 @@ model ProductImage {
   createdAt DateTime @default(now())
 
   @@index([productId, position])
+  @@schema("club")
 }
 
 // End-of-day cash count at the till.
@@ -789,6 +863,7 @@ model CashUp {
   createdAt         DateTime @default(now())
 
   @@unique([clubId, day])
+  @@schema("club")
 }
 
 // A delivery partner. Armerd runs delivery: riders collect packed orders from clubs and take them to players.
@@ -811,6 +886,7 @@ model Rider {
   payouts    RiderPayout[]
 
   @@index([country, status, online])
+  @@schema("admin")
 }
 
 // One rider trip carrying one or more orders. stops is the ordered route:
@@ -838,6 +914,7 @@ model DeliveryBatch {
 
   @@index([country, status])
   @@index([riderId, status])
+  @@schema("admin")
 }
 
 model Delivery {
@@ -873,6 +950,7 @@ model Delivery {
   @@index([batchId])
   @@index([riderId, status])
   @@index([clubId])
+  @@schema("admin")
 }
 
 // What Armerd owes a rider for finished trips, paid out in a batch (weekly in practice).
@@ -892,6 +970,7 @@ model RiderPayout {
   batches     DeliveryBatch[]
 
   @@index([riderId, status])
+  @@schema("admin")
 }
 
 // Players who asked to be told when the marketplace opens.
@@ -900,4 +979,6 @@ model Waitlist {
   email     String   @unique
   city      String?
   createdAt DateTime @default(now())
+
+  @@schema("admin")
 }
