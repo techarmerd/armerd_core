@@ -22,13 +22,13 @@ export function RequireAuth({ children, admin }) {
   return children;
 }
 
-function SideFoot({ signInPath = '/login/club' }) {
+function SideFoot({ signInPath = '/login/club', showStore = true }) {
   const { user, logout } = useAuth();
   const nav = useNavigate();
   return (
     <div className="side-foot">
       <span>{user?.name} · {user?.email}</span>
-      <Link to="/store" style={{ color: '#c9ccd3' }}>Open player store</Link>
+      {showStore && <Link to="/store" style={{ color: '#c9ccd3' }}>Open player store</Link>}
       <button type="button" onClick={() => { logout(); nav(signInPath); }}>Sign out</button>
     </div>
   );
@@ -50,6 +50,21 @@ export function OwnerOnly({ children }) {
   );
 }
 
+// Wraps club modules that can be locked globally and unlocked later from Armerd Admin.
+export function ModuleGate({ name, label, children }) {
+  const { club } = useClub();
+  const market = useMarketplace();
+  if (market.loading) return <Loading />;
+  if (market.modules?.[name]) return children;
+  return (
+    <div className="card pad stack" style={{ maxWidth: 560 }}>
+      <h2>{label} is locked</h2>
+      <span className="muted">This section is currently disabled and can be unlocked later by Armerd admin.</span>
+      <Link to={'/club/' + club.id} className="btn" style={{ alignSelf: 'flex-start' }}>Back to overview</Link>
+    </div>
+  );
+}
+
 export function ClubLayout() {
   const { clubId } = useParams();
   const { clubs } = useAuth();
@@ -65,20 +80,21 @@ export function ClubLayout() {
   const base = '/club/' + clubId;
   const onboarding = club.status === 'ONBOARDING' || club.status === 'REVIEW';
   const owner = club.role === 'OWNER';
+  const mods = market.modules || {};
   const links = [
     onboarding && owner && ['Setup', base + '/setup'],
     ['Overview', base, true],
-    [<>Orders &amp; fulfilment{alerts.newOrders > 0 && <span className="nav-badge" aria-label={`${alerts.newOrders} new`}>{alerts.newOrders}</span>}</>, base + '/orders'],
+    mods.orders && [<>Orders &amp; fulfilment{alerts.newOrders > 0 && <span className="nav-badge" aria-label={`${alerts.newOrders} new`}>{alerts.newOrders}</span>}</>, base + '/orders'],
     ['Point of sale', base + '/pos'],
     ['Stringing', base + '/stringing'],
     ['Inventory', base + '/inventory'],
     owner && ['Purchasing', base + '/purchasing'],
     ['Returns & damages', base + '/returns'],
-    ['Members & billing', base + '/members'],
+    mods.members && ['Members & billing', base + '/members'],
     ['Promotions', base + '/promotions'],
     ['Reports', base + '/reports'],
     ['Cash-up', base + '/cash-up'],
-    owner && ['Online store', base + '/store'],
+    owner && mods.onlineStore && ['Online store', base + '/store'],
     owner && ['Payouts & commission', base + '/payouts'],
     owner && ['Team & settings', base + '/team']
   ].filter(Boolean);
@@ -102,13 +118,13 @@ export function ClubLayout() {
           <nav className="nav" onClick={() => setMenu(false)}>
             {links.map(([label, to, end]) => <NavLink key={to} to={to} end={!!end}>{label}</NavLink>)}
           </nav>
-          <SideFoot />
+          <SideFoot showStore={!!mods.onlineStore} />
         </aside>
         <div className="main">
           {club.viaAdmin && <div className="banner">You are viewing {club.name} as Armerd admin. Changes here ask for a reason and appear in the club’s activity log.</div>}
           {club.status === 'ONBOARDING' && club.reviewNote && <div className="banner"><strong>Armerd sent your setup back:</strong> {club.reviewNote} Fix it under Setup, then submit again.</div>}
           {club.status === 'REVIEW' && <div className="banner info">Your store is with Armerd for review. You can keep selling in store with the POS meanwhile.</div>}
-          {!market.open && <div className="banner info">Your online store opens when the Armerd marketplace launches, once enough clubs are set up. Until then use the point of sale, inventory, members and stringing. Everything you add now is ready to sell online the day it opens.</div>}
+          {!market.open && mods.onlineStore && <div className="banner info">Your online store opens when the Armerd marketplace launches, once enough clubs are set up. Until then use the point of sale, inventory, members and stringing. Everything you add now is ready to sell online the day it opens.</div>}
           <Outlet />
         </div>
       </div>

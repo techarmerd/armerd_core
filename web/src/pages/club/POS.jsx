@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useClubApi } from '../../clubApi.js';
+import { useMarketplace } from '../../marketplace.jsx';
 import { useApi, Loading, ErrorBox, useAction, useToast, Modal, Field } from '../../components/ui.jsx';
 import { Mark } from '../../components/Logo.jsx';
 import { money, optText, titleCase, setCurrency, toCents } from '../../format.js';
@@ -33,6 +34,8 @@ export default function POS() {
   const saveHeld = (list) => { setHeld(list); try { localStorage.setItem(heldKey, JSON.stringify(list)); } catch { /* storage blocked */ } };
   const act = useAction();
   const [toast, showToast] = useToast();
+  const { modules: mods = {} } = useMarketplace();
+  const membersOn = !!mods.members;
 
   const loc = locationId || club?.locations.find((l) => l.isDefault)?.id;
   const variants = useMemo(() => (products || []).flatMap((p) => p.variants.map((v) => ({ ...v, product: p }))), [products]);
@@ -138,7 +141,7 @@ export default function POS() {
         <span>{cart.reduce((s, c) => s + c.qty, 0)} item{cart.reduce((s, c) => s + c.qty, 0) === 1 ? '' : 's'}</span><strong>{money(total)}</strong><span>View sale ↓</span>
       </button>
       <aside className="pos-right" id="pos-cart">
-        {member ? (
+        {membersOn && (member ? (
           <div className="spread" style={{ padding: 12, borderRadius: 12, background: 'var(--lime-soft)' }}>
             <div className="stack" style={{ gap: 2 }}><strong>{member.name} · {member.memberNo}</strong><span className="small" style={{ color: 'var(--lime-ink)' }}>Owes {money(member.balanceCents)} of {money(member.limitCents)} limit</span></div>
             <button className="btn small" onClick={() => { setMember(null); if (pay === 'ACCOUNT') setPay('CARD'); }}>Remove</button>
@@ -148,7 +151,7 @@ export default function POS() {
             <input className="input" placeholder="Attach member (name or number)" aria-label="Find member" value={memberQ} onChange={(e) => findMembers(e.target.value)} />
             {memberHits.map((m) => <button key={m.id} className="listrow" style={{ padding: '8px 10px' }} onClick={() => { setMember(m); setMemberHits([]); }}><span>{m.name}</span><span className="mono small">{m.memberNo}</span></button>)}
           </div>
-        )}
+        ))}
         <div style={{ flex: 1, overflowY: 'auto' }}>
           {cart.length === 0 && <div className="empty">Tap a product or scan to start a sale</div>}
           {cart.map((c) => (
@@ -177,8 +180,8 @@ export default function POS() {
           <button className="btn small" disabled={!cart.length} onClick={hold}>Hold sale</button>
           <button className="btn small" onClick={() => setHeldOpen(true)}>Held sales{held.length ? ` (${held.length})` : ''}</button>
         </div>
-        <div className="grid g3" style={{ gap: 8 }}>
-          {['CARD', 'CASH', 'ACCOUNT'].map((m) => (
+        <div className={'grid ' + (membersOn ? 'g3' : 'g2')} style={{ gap: 8 }}>
+          {['CARD', 'CASH', ...(membersOn ? ['ACCOUNT'] : [])].map((m) => (
             <button key={m} className={'choice ' + (pay === m ? 'on' : '')} style={{ alignItems: 'center' }} disabled={m === 'ACCOUNT' && !member} onClick={() => setPay(m)}>{m === 'ACCOUNT' ? 'Account' : titleCase(m)}</button>
           ))}
         </div>
@@ -208,7 +211,7 @@ export default function POS() {
       </Modal>
       <Modal open={splitOpen} onClose={() => setSplitOpen(false)} title={`Split ${money(total)}`}>
         <div className="stack" style={{ gap: 12 }}>
-          {['CARD', 'CASH', ...(member ? ['ACCOUNT'] : [])].map((m) => (
+          {['CARD', 'CASH', ...(membersOn && member ? ['ACCOUNT'] : [])].map((m) => (
             <Field key={m} label={m === 'ACCOUNT' ? 'To member account' : titleCase(m)}><input className="input" inputMode="decimal" value={split[m] || ''} onChange={(e) => setSplit({ ...split, [m]: e.target.value })} placeholder="0.00" /></Field>
           ))}
           <div className={'banner' + (splitSum === total ? ' info' : '')}>{splitSum === total ? 'The amounts add up.' : splitSum < total ? `${money(total - splitSum)} still to allocate` : `${money(splitSum - total)} too much`}</div>

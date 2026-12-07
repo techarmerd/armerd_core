@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/db.js';
 import { parse, notFound, badRequest } from '../lib/http.js';
+import { requireModule } from '../lib/features.js';
 import { roles } from '../lib/auth.js';
 import { audit } from '../lib/audit.js';
 import { stockFor } from '../lib/stock.js';
@@ -11,8 +12,10 @@ const r = Router({ mergeParams: true });
 const manage = roles('OWNER', 'STAFF');
 const ownerOnly = roles('OWNER'); // credit limits, bulk imports and statement runs
 
+const membersOnly = requireModule('members');
+
 // ---------- Members ----------
-r.get('/members', async (req, res) => {
+r.get('/members', membersOnly, async (req, res) => {
   const q = String(req.query.q || '').trim();
   const where = { clubId: req.club.id, isMember: true };
   if (q) where.OR = [{ name: { contains: q, mode: 'insensitive' } }, { memberNo: { contains: q, mode: 'insensitive' } }, { email: { contains: q, mode: 'insensitive' } }];
@@ -28,14 +31,14 @@ const memberSchema = z.object({
   limitCents: z.number().int().min(0).optional()
 });
 
-r.post('/members', manage, async (req, res) => {
+r.post('/members', membersOnly, manage, async (req, res) => {
   const b = parse(memberSchema, req.body);
   const m = await prisma.membership.create({ data: { clubId: req.club.id, memberNo: b.memberNo, name: b.name, email: b.email || null, limitCents: b.limitCents ?? 30000 } });
   await audit(req, { clubId: req.club.id, action: 'member.created', target: b.memberNo });
   res.status(201).json(m);
 });
 
-r.post('/members/import', ownerOnly, async (req, res) => {
+r.post('/members/import', membersOnly, ownerOnly, async (req, res) => {
   const { rows } = parse(z.object({ rows: z.array(memberSchema).min(1).max(10000) }), req.body);
   const result = await prisma.membership.createMany({
     data: rows.map((b) => ({ clubId: req.club.id, memberNo: b.memberNo, name: b.name, email: b.email || null, limitCents: b.limitCents ?? 30000 })),
@@ -45,7 +48,7 @@ r.post('/members/import', ownerOnly, async (req, res) => {
   res.json({ imported: result.count, skipped: rows.length - result.count });
 });
 
-r.get('/members/:id', async (req, res) => {
+r.get('/members/:id', membersOnly, async (req, res) => {
   const m = await prisma.membership.findFirst({
     where: { id: req.params.id, clubId: req.club.id },
     include: { entries: { orderBy: { createdAt: 'desc' }, take: 100 }, statements: { orderBy: { createdAt: 'desc' } } }
@@ -54,7 +57,7 @@ r.get('/members/:id', async (req, res) => {
   res.json(m);
 });
 
-r.patch('/members/:id', ownerOnly, async (req, res) => {
+r.patch('/members/:id', membersOnly, ownerOnly, async (req, res) => {
   const b = parse(z.object({ limitCents: z.number().int().min(0).optional(), name: z.string().trim().min(2).optional(), email: z.string().email().optional() }), req.body);
   const m = await prisma.membership.updateMany({ where: { id: req.params.id, clubId: req.club.id }, data: b });
   if (!m.count) throw notFound('Member not found');
@@ -62,7 +65,7 @@ r.patch('/members/:id', ownerOnly, async (req, res) => {
 });
 
 // Records money received against a member account (card on file, cash at desk, bank transfer).
-r.post('/members/:id/payments', async (req, res) => {
+r.post('/members/:id/payments', membersOnly, async (req, res) => {
   const b = parse(z.object({ amountCents: z.number().int().positive(), method: z.enum(['CARD', 'CASH', 'TRANSFER']) }), req.body);
   const m = await prisma.membership.findFirst({ where: { id: req.params.id, clubId: req.club.id } });
   if (!m) throw notFound('Member not found');
@@ -78,7 +81,7 @@ r.post('/members/:id/payments', async (req, res) => {
 
 // ---------- Statements ----------
 // Groups every not-yet-billed account entry into one statement per member with a balance.
-r.post('/statements/run', ownerOnly, async (req, res) => {
+r.post('/statements/run', membersOnly, ownerOnly, async (req, res) => {
   const members = await prisma.membership.findMany({ where: { clubId: req.club.id, isMember: true, balanceCents: { gt: 0 } } });
   let created = 0;
   for (const m of members) {
@@ -92,7 +95,7 @@ r.post('/statements/run', ownerOnly, async (req, res) => {
   res.json({ created });
 });
 
-r.get('/statements', async (req, res) => {
+r.get('/statements', membersOnly, async (req, res) => {
   res.json(await prisma.statement.findMany({
     where: { clubId: req.club.id }, orderBy: { createdAt: 'desc' }, take: 300,
     include: { membership: { select: { name: true, memberNo: true } } }

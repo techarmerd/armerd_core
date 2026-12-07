@@ -14,6 +14,7 @@ import { notifyUser } from '../lib/notifyUser.js';
 import { toCsv, sendCsv } from '../lib/csv.js';
 import { orderNo } from '../lib/money.js';
 import { commissionFor } from '../lib/commission.js';
+import { getClubModules, requireModule } from '../lib/features.js';
 
 // Club back-office features beyond the basics: the alert bell, online-store controls, reports and payouts,
 // the till (refunds, cash-up), promotions, product photos, member notes and messages, stringing history.
@@ -24,14 +25,16 @@ const isOwner = (req) => req.staff?.role === 'OWNER';
 
 // ================= Alerts (the bell) =================
 r.get('/alerts', async (req, res) => {
-  const S = await getSettings();
-  // Orders that have waited too long are raised lazily, once each.
-  const late = await prisma.order.findMany({ where: { clubId: req.club.id, channel: 'ONLINE', status: { in: ['NEW', 'PICKING', 'READY'] }, createdAt: { lt: new Date(Date.now() - S.orderSlaHours * 3600000) } }, take: 20, orderBy: { createdAt: 'asc' } });
-  for (const o of late) await alertClub(req.club.id, { kind: 'late', title: `${orderNo(o.seq)} is past the ${S.orderSlaHours} h target`, body: 'Online orders should be picked and ready within that time.', link: `/club/${req.club.id}/orders`, key: 'late:' + o.id });
+  const [S, mods] = await Promise.all([getSettings(), getClubModules()]);
+  // Orders that have waited too long are raised lazily, once each (when Orders & fulfilment is unlocked).
+  if (mods.orders) {
+    const late = await prisma.order.findMany({ where: { clubId: req.club.id, channel: 'ONLINE', status: { in: ['NEW', 'PICKING', 'READY'] }, createdAt: { lt: new Date(Date.now() - S.orderSlaHours * 3600000) } }, take: 20, orderBy: { createdAt: 'asc' } });
+    for (const o of late) await alertClub(req.club.id, { kind: 'late', title: `${orderNo(o.seq)} is past the ${S.orderSlaHours} h target`, body: 'Online orders should be picked and ready within that time.', link: `/club/${req.club.id}/orders`, key: 'late:' + o.id });
+  }
   const limit = Math.min(Number(req.query.limit) || 20, 100);
   const [unread, newOrders, items] = await Promise.all([
     prisma.clubAlert.count({ where: { clubId: req.club.id, readAt: null } }),
-    prisma.order.count({ where: { clubId: req.club.id, channel: 'ONLINE', status: 'NEW' } }),
+    mods.orders ? prisma.order.count({ where: { clubId: req.club.id, channel: 'ONLINE', status: 'NEW' } }) : 0,
     prisma.clubAlert.findMany({ where: { clubId: req.club.id, ...(req.query.unread === '1' && { readAt: null }) }, orderBy: { createdAt: 'desc' }, take: limit })
   ]);
   res.json({ unread, newOrders, items });
@@ -57,13 +60,15 @@ const storeSchema = z.object({
 });
 const STORE_FIELDS = ['onlineOrders', 'pauseNote', 'pickupEnabled', 'deliveryEnabled', 'minOrderCents', 'deliveryCutoff', 'timezone', 'deliveryRadiusMi', 'returnInstructions', 'maxStaffDiscountPct'];
 
-r.get('/store-settings', async (req, res) => {
+const onlineStoreOnly = requireModule('onlineStore');
+
+r.get('/store-settings', onlineStoreOnly, async (req, res) => {
   const today = localParts(req.club.timezone).date;
   const closedDays = await prisma.closedDay.findMany({ where: { clubId: req.club.id, date: { gte: today } }, orderBy: { date: 'asc' } });
   res.json({ ...Object.fromEntries(STORE_FIELDS.map((k) => [k, req.club[k]])), country: req.club.country, today, closedDays });
 });
 
-r.patch('/store-settings', ownerOnly, async (req, res) => {
+r.patch('/store-settings', onlineStoreOnly, ownerOnly, async (req, res) => {
   const b = parse(storeSchema, req.body);
   const before = Object.fromEntries(STORE_FIELDS.map((k) => [k, req.club[k]]));
   const club = await prisma.club.update({ where: { id: req.club.id }, data: b });
@@ -72,14 +77,14 @@ r.patch('/store-settings', ownerOnly, async (req, res) => {
   res.json(Object.fromEntries(STORE_FIELDS.map((k) => [k, club[k]])));
 });
 
-r.post('/closed-days', ownerOnly, async (req, res) => {
+r.post('/closed-days', onlineStoreOnly, ownerOnly, async (req, res) => {
   const b = parse(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose a date'), note: z.string().trim().max(80).optional() }), req.body);
   if (b.date < localParts(req.club.timezone).date) throw badRequest('Choose today or a later date.');
   const row = await prisma.closedDay.upsert({ where: { clubId_date: { clubId: req.club.id, date: b.date } }, update: { note: b.note || null }, create: { clubId: req.club.id, date: b.date, note: b.note || null } });
   await audit(req, { clubId: req.club.id, action: 'club.closed_day_added', target: b.date });
   res.status(201).json(row);
 });
-r.delete('/closed-days/:id', ownerOnly, async (req, res) => {
+r.delete('/closed-days/:id', onlineStoreOnly, ownerOnly, async (req, res) => {
   const d = await prisma.closedDay.findFirst({ where: { id: req.params.id, clubId: req.club.id } });
   if (!d) throw notFound('Closed day not found');
   await prisma.closedDay.delete({ where: { id: d.id } });
@@ -149,7 +154,7 @@ r.get('/payouts', ownerOnly, async (req, res) => {
 
 // ================= The till: refunds and cash-up =================
 const refundSchema = z.object({ lines: z.array(z.object({ orderLineId: z.string(), qty: z.number().int().min(1) })).min(1, 'Choose what to refund'), reason: z.string().trim().min(2, 'Give a reason').max(120), restock: z.boolean().default(true) });
-r.post('/orders/:id/refund', staff, async (req, res) => {
+r.post('/orders/:id/refund', requireModule('orders'), staff, async (req, res) => {
   const b = parse(refundSchema, req.body);
   const o = await prisma.order.findFirst({ where: { id: req.params.id, clubId: req.club.id } });
   if (!o) throw notFound('Order not found');
@@ -274,7 +279,7 @@ r.post('/products/:id/images/:imageId/primary', staff, async (req, res) => {
 });
 
 // ================= Members: notes, tags, messages =================
-r.patch('/members/:id/notes', staff, async (req, res) => {
+r.patch('/members/:id/notes', requireModule('members'), staff, async (req, res) => {
   const b = parse(z.object({ notes: z.string().trim().max(1000).nullable().optional(), tags: z.array(z.string().trim().min(1).max(24)).max(10).optional() }), req.body);
   const m = await prisma.membership.findFirst({ where: { id: req.params.id, clubId: req.club.id } });
   if (!m) throw notFound('Member not found');
@@ -282,7 +287,7 @@ r.patch('/members/:id/notes', staff, async (req, res) => {
   res.json(await prisma.membership.update({ where: { id: m.id }, data: { ...('notes' in b && { notes: b.notes || null }), ...(tags && { tags }) } }));
 });
 
-r.post('/members/message', ownerOnly, async (req, res) => {
+r.post('/members/message', requireModule('members'), ownerOnly, async (req, res) => {
   const b = parse(z.object({ subject: z.string().trim().min(3, 'Add a subject').max(80), body: z.string().trim().min(3).max(500), tag: z.string().trim().optional() }), req.body);
   const to = await prisma.membership.findMany({ where: { clubId: req.club.id, userId: { not: null }, ...(b.tag && { tags: { has: b.tag.toLowerCase() } }) }, select: { userId: true } });
   const ids = [...new Set(to.map((m) => m.userId))];
