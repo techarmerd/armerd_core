@@ -5,11 +5,20 @@ import { parse, notFound, badRequest } from '../lib/http.js';
 import { needs } from '../lib/perms.js';
 import { audit } from '../lib/audit.js';
 import { notify } from '../lib/notify.js';
+import { ALLOWED_SPORTS } from '../lib/taxonomy.js';
 
 // The master catalogue, run by Armerd admins (clubs only read it, see /api/clubs/:id/catalog).
 const r = Router();
 const LEVELS = ['Beginner', 'Intermediate', 'Advanced', 'Pro', 'All levels'];
 const keyOf = (sport, brand, name) => `${sport}|${brand}|${name}`.toLowerCase();
+
+async function resolveCatalogRefs(sport, category, templateId) {
+  const sp = await prisma.sport.findUnique({ where: { name: sport } });
+  const tpl = templateId
+    ? await prisma.categoryTemplate.findUnique({ where: { id: templateId } })
+    : await prisma.categoryTemplate.findFirst({ where: { sport, name: { equals: category, mode: 'insensitive' } } });
+  return { sportId: sp?.id || null, templateId: tpl?.id || null };
+}
 
 r.get('/catalog', async (req, res) => {
   const { sport, category, brand, level, active, q } = req.query;
@@ -23,25 +32,29 @@ r.get('/catalog', async (req, res) => {
   if (active === '1') where.active = true;
   if (active === '0') where.active = false;
   if (q) where.AND = String(q).trim().split(/\s+/).slice(0, 5).map((w) => ({ OR: [{ name: { contains: w, mode: 'insensitive' } }, { brand: { contains: w, mode: 'insensitive' } }, { category: { contains: w, mode: 'insensitive' } }] }));
-  const [total, items, cats, sports, stocked] = await Promise.all([
+  const [total, items, cats, sports, templates, stocked] = await Promise.all([
     prisma.catalogItem.count({ where }),
-    prisma.catalogItem.findMany({ where, orderBy: [{ sport: 'asc' }, { category: 'asc' }, { brand: 'asc' }, { name: 'asc' }], skip: offset, take: limit }),
-    prisma.catalogItem.findMany({ distinct: ['category'], select: { category: true }, orderBy: { category: 'asc' } }),
+    prisma.catalogItem.findMany({ where, include: { template: true }, orderBy: [{ sport: 'asc' }, { category: 'asc' }, { brand: 'asc' }, { name: 'asc' }], skip: offset, take: limit }),
+    prisma.catalogItem.findMany({ where: sport ? { sport: String(sport) } : {}, distinct: ['category'], select: { category: true }, orderBy: { category: 'asc' } }),
     prisma.catalogItem.groupBy({ by: ['sport'], _count: { _all: true } }),
+    prisma.categoryTemplate.findMany({ where: { active: true }, orderBy: [{ sport: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }] }),
     prisma.product.groupBy({ by: ['brand', 'name', 'sport'], where: { archived: false }, _count: { _all: true } })
   ]);
   const clubs = new Map(stocked.map((s) => [keyOf(s.sport, s.brand || '', s.name), s._count._all]));
   res.json({
-    total, categories: cats.map((c) => c.category), sports: sports.map((s) => ({ sport: s.sport, count: s._count._all })),
+    total, categories: cats.map((c) => c.category), sports: sports.map((s) => ({ sport: s.sport, count: s._count._all })), templates,
     items: items.map((i) => ({ ...i, clubs: clubs.get(keyOf(i.sport, i.brand, i.name)) || 0 }))
   });
 });
 
 const variantSchema = z.object({ options: z.record(z.string()).default({}) });
 const itemSchema = z.object({
-  sport: z.string().trim().min(2), category: z.string().trim().min(2), brand: z.string().trim().min(1), name: z.string().trim().min(2),
+  sport: z.enum(ALLOWED_SPORTS), category: z.string().trim().min(2), brand: z.string().trim().min(1), name: z.string().trim().min(2),
+  model: z.string().trim().nullable().optional(),
+  templateId: z.string().nullable().optional(),
   level: z.enum(LEVELS).nullable().optional(), description: z.string().trim().nullable().optional(),
   suggestedCents: z.number().int().min(1, 'Enter a suggested price'), variants: z.array(variantSchema).min(1).default([{ options: {} }]),
+  attributes: z.record(z.any()).default({}),
   allowStringing: z.boolean().default(false)
 });
 
@@ -49,7 +62,8 @@ r.post('/catalog', needs('catalog'), async (req, res) => {
   const b = parse(itemSchema, req.body);
   const key = keyOf(b.sport, b.brand, b.name);
   if (await prisma.catalogItem.findUnique({ where: { key } })) throw badRequest(`${b.brand} ${b.name} is already in the catalogue for ${b.sport}.`);
-  const item = await prisma.catalogItem.create({ data: { key, ...b } });
+  const refs = await resolveCatalogRefs(b.sport, b.category, b.templateId);
+  const item = await prisma.catalogItem.create({ data: { key, ...b, ...refs, model: b.model || b.name } });
   await audit(req, { action: 'admin.catalog_created', target: `${b.brand} ${b.name}` });
   res.status(201).json(item);
 });
@@ -61,7 +75,8 @@ r.patch('/catalog/:id', needs('catalog'), async (req, res) => {
   const next = { ...item, ...b };
   const key = keyOf(next.sport, next.brand, next.name);
   if (key !== item.key && (await prisma.catalogItem.findUnique({ where: { key } }))) throw badRequest('Another catalogue item already has that sport, brand and name.');
-  const updated = await prisma.catalogItem.update({ where: { id: item.id }, data: { ...b, key } });
+  const refs = await resolveCatalogRefs(next.sport, next.category, b.templateId !== undefined ? b.templateId : item.templateId);
+  const updated = await prisma.catalogItem.update({ where: { id: item.id }, data: { ...b, ...refs, key } });
   await audit(req, { action: b.active === false ? 'admin.catalog_retired' : b.active === true ? 'admin.catalog_restored' : 'admin.catalog_edited', target: `${item.brand} ${item.name}` });
   res.json(updated);
 });
@@ -87,7 +102,8 @@ r.post('/catalog/import', needs('catalog'), async (req, res) => {
     const first = g[0];
     const level = LEVELS.find((l) => l.toLowerCase() === first.level.toLowerCase()) || null;
     const variants = g.map((x) => ({ options: { ...(x.option1Name && x.option1 && { [x.option1Name]: x.option1 }), ...(x.option2Name && x.option2 && { [x.option2Name]: x.option2 }) } }));
-    const data = { sport: first.sport, category: first.category, brand: first.brand, name: first.name, level, suggestedCents: Math.round(first.price * 100), variants, allowStringing: /^(y|yes|true|1)$/i.test(first.allowStringing) };
+    const refs = await resolveCatalogRefs(first.sport, first.category);
+    const data = { sport: first.sport, category: first.category, brand: first.brand, name: first.name, model: first.name, ...refs, level, suggestedCents: Math.round(first.price * 100), variants, allowStringing: /^(y|yes|true|1)$/i.test(first.allowStringing) };
     const found = await prisma.catalogItem.findUnique({ where: { key } });
     if (found) { await prisma.catalogItem.update({ where: { key }, data }); updated++; }
     else if (data.suggestedCents > 0) { await prisma.catalogItem.create({ data: { key, ...data } }); created++; } else skipped++;
@@ -114,8 +130,9 @@ r.post('/catalog-requests/:id/approve', needs('catalog'), async (req, res) => {
   if (!rq) throw notFound('Request not found');
   if (rq.status !== 'PENDING') throw badRequest('This request has already been handled');
   const key = keyOf(rq.sport, rq.brand, rq.name);
+  const refs = await resolveCatalogRefs(rq.sport, rq.category);
   const item = (await prisma.catalogItem.findUnique({ where: { key } }))
-    || (await prisma.catalogItem.create({ data: { key, sport: rq.sport, category: rq.category, brand: rq.brand, name: rq.name, level: b.level || null, suggestedCents: b.suggestedCents, variants: b.variants, allowStringing: b.allowStringing } }));
+    || (await prisma.catalogItem.create({ data: { key, sport: rq.sport, category: rq.category, brand: rq.brand, name: rq.name, model: rq.name, ...refs, level: b.level || null, suggestedCents: b.suggestedCents, variants: b.variants, allowStringing: b.allowStringing } }));
   await prisma.catalogRequest.update({ where: { id: rq.id }, data: { status: 'APPROVED', catalogItemId: item.id, adminNote: b.adminNote || null, resolvedAt: new Date() } });
   await audit(req, { clubId: rq.clubId, action: 'admin.catalog_request_approved', target: `${rq.brand} ${rq.name}` });
   const owner = await prisma.clubStaff.findFirst({ where: { clubId: rq.clubId, role: 'OWNER' }, include: { user: true } });

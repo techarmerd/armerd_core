@@ -6,7 +6,7 @@ import { Field, ErrorBox, useAction } from '../../components/ui.jsx';
 import { Mark } from '../../components/Logo.jsx';
 import { HeroArt } from '../../components/Gear.jsx';
 
-const PLAYER_POINTS = ['Stock from clubs near you, across ten sports', 'Same-day delivery or free pickup', 'Stringing on any racquet, tracked to the door'];
+const PLAYER_POINTS = ['Stock from clubs near you for badminton and pickleball', 'Same-day delivery or free pickup', 'Stringing on any racket, tracked to the door'];
 const CLUB_POINTS = ['Free inventory, point of sale and member billing', 'Pick items from the Armerd catalogue, add your price and stock', 'Your stock goes live to nearby players the moment it’s in'];
 const RIDER_POINTS = ['Pick up orders from clubs and deliver them the same day', 'Nearby orders are combined into one trip, so you earn more per mile', 'Every pickup and drop-off is confirmed with a code'];
 const ADMIN_POINTS = ['Platform overview and alerts', 'Clubs, onboarding and payouts', 'Every order, user and audit entry'];
@@ -30,7 +30,7 @@ export function AuthSide({ mode = 'player' }) {
           <ul className="auth-points">{points.map((p) => <li key={p}><span aria-hidden="true">✓</span>{p}</li>)}</ul>
         </div>
       </div>
-      <span className="small auth-sports">Tennis · Badminton · Padel · Pickleball · Basketball · Squash · Table Tennis · Volleyball · Cricket · Football</span>
+      <span className="small auth-sports">Badminton · Pickleball</span>
     </div>
   );
 }

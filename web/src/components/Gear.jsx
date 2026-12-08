@@ -26,7 +26,7 @@ export function gearKind({ sport = '', category = '', name = '' } = {}) {
   if (has('string') && !has('shuttle')) return 'reel';
   // Balls: match the word "ball(s)" (not "Pickleball"/"Basketball") and "shuttle". A "Balls & shuttles"
   // category is a shuttle only for badminton (or when no sport is known); otherwise a ball for the sport.
-  if (/\bballs?\b|shuttle/.test(t)) {
+  if (c === 'pickleballs' || /\bballs?\b|shuttle/.test(t)) {
     if (/shuttle/.test(name.toLowerCase()) || s === 'badminton' || (s === '' && has('shuttle'))) return 'shuttle';
     return { pickle: 'pickleball', basket: 'basketball', tt: 'ttball', squash: 'squashball', cricket: 'cricketball', volley: 'volleyball', football: 'football' }[s] || 'tennisball';
   }
@@ -36,7 +36,7 @@ export function gearKind({ sport = '', category = '', name = '' } = {}) {
 }
 
 // The hero illustration used for each sport (tiles, guides).
-export const SPORT_KIND = { Tennis: 'tennis', Badminton: 'badminton', Padel: 'padel', Pickleball: 'paddle', Basketball: 'basketball', Squash: 'squash', 'Table Tennis': 'ttbat', Volleyball: 'volleyball', Cricket: 'cricketbat', Football: 'football' };
+export const SPORT_KIND = { Badminton: 'badminton', Pickleball: 'paddle' };
 
 const MAIN = 'var(--sc, #2446a8)';
 const DARK = '#15171c';
@@ -327,11 +327,11 @@ export function ProductCard({ p, located }) {
 export function HeroArt() {
   return (
     <div className="hero-art" aria-hidden="true">
-      <div className="ha ha1" data-sport="Tennis"><Gear kind="tennis" /></div>
+      <div className="ha ha1" data-sport="Badminton"><Gear kind="badminton" /></div>
       <div className="ha ha2" data-sport="Badminton"><Gear kind="shuttle" /></div>
-      <div className="ha ha3" data-sport="Padel"><Gear kind="padel" /></div>
-      <div className="ha ha4" data-sport="Tennis"><Gear kind="tennisball" /></div>
-      <div className="ha ha5" data-sport="Pickleball"><Gear kind="shoe" /></div>
+      <div className="ha ha3" data-sport="Pickleball"><Gear kind="paddle" /></div>
+      <div className="ha ha4" data-sport="Pickleball"><Gear kind="pickleball" /></div>
+      <div className="ha ha5" data-sport="Badminton"><Gear kind="shoe" /></div>
     </div>
   );
 }

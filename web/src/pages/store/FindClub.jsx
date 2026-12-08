@@ -17,9 +17,9 @@ const SORTS = [
 const PAGE = 24;
 
 const GUIDES = [
-  { sport: 'Tennis', kind: 'tennis', tag: 'Racquets', title: 'How to choose your first racquet', text: 'Head size, weight and balance: what matters when you’re starting out, and what to ignore.', cta: 'Shop beginner racquets', to: '/store?level=Beginner&category=Tennis%20racquet' },
-  { sport: 'Badminton', kind: 'shuttle', tag: 'Stringing', title: 'String tension, explained', text: 'Lower tension for power and comfort, higher for control. Add stringing to any racquet at checkout.', cta: 'Shop badminton', to: '/store?sport=Badminton' },
-  { sport: 'Pickleball', kind: 'shoe', tag: 'Footwear', title: 'Court shoes vs running shoes', text: 'Side-to-side support and grip are what keep ankles safe on court. Here’s what to look for.', cta: 'Shop court shoes', to: '/store?category=Court%20shoes' }
+  { sport: 'Badminton', kind: 'badminton', tag: 'Rackets', title: 'Choosing weight, balance and shaft flex', text: '3U vs 4U, head-heavy vs head-light, and flexible vs stiff shafts explained for every level.', cta: 'Shop badminton rackets', to: '/store?sport=Badminton&category=Rackets' },
+  { sport: 'Badminton', kind: 'shuttle', tag: 'Stringing', title: 'String tension, explained', text: 'Lower tension for repulsion and comfort, higher for pinpoint control. Add stringing at checkout.', cta: 'Shop badminton strings', to: '/store?sport=Badminton&category=Strings' },
+  { sport: 'Pickleball', kind: 'paddle', tag: 'Paddles', title: 'Core thickness and face texture guide', text: '16mm polymer control vs 14mm power, and raw T700 carbon fiber vs fiberglass faces.', cta: 'Shop pickleball paddles', to: '/store?sport=Pickleball&category=Paddles' }
 ];
 
 // A titled strip of four products for the landing page; each strip is its own small query.
@@ -100,7 +100,7 @@ export default function Shop() {
               <div className="cat-row">
                 {data.categories.map((c) => (
                   <button key={c} className="cat-bubble" onClick={() => set({ category: c })}>
-                    <span className="cat-img" data-sport={SPORTS.find((x) => c.toLowerCase().includes(x.toLowerCase())) || 'Tennis'}><Gear product={{ category: c, sport: c }} /></span>
+                    <span className="cat-img" data-sport={SPORTS.find((x) => c.toLowerCase().includes(x.toLowerCase())) || 'Badminton'}><Gear product={{ category: c, sport: c }} /></span>
                     <span>{c}</span>
                   </button>
                 ))}

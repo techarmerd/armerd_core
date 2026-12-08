@@ -88,7 +88,7 @@ function Items() {
           {data.items.length < data.total && <div style={{ padding: 14 }}><button className="btn block" onClick={() => setLimit((n) => n + PAGE)}>Show more ({data.total - data.items.length} left)</button></div>}
         </section>
       )}
-      <ItemModal item={edit} categories={data?.categories || []} onClose={() => setEdit(null)} onSaved={(m) => { setEdit(null); showToast(m); reload(); }} />
+      <ItemModal item={edit} categories={data?.categories || []} templates={data?.templates || []} onClose={() => setEdit(null)} onSaved={(m) => { setEdit(null); showToast(m); reload(); }} />
       <ImportModal open={importing} onClose={() => setImporting(false)} onDone={(m) => { setImporting(false); showToast(m); reload(); }} />
       {toast}
     </>
@@ -105,9 +105,9 @@ const fromVariants = (variants) => {
   return { complex: keys.length > 1, name: keys[0] || '', values: keys.length === 1 ? variants.map((v) => v.options[keys[0]]).join(', ') : '' };
 };
 
-function ItemModal({ item, categories, onClose, onSaved }) {
+function ItemModal({ item, categories, templates = [], onClose, onSaved }) {
   const isNew = item === 'new';
-  const blank = { sport: 'Tennis', category: '', brand: '', name: '', level: '', price: '', allowStringing: false, optName: '', optValues: '' };
+  const blank = { sport: 'Badminton', category: 'Rackets', brand: '', name: '', model: '', level: '', price: '', allowStringing: true, attributes: {}, optName: 'weight', optValues: '3U, 4U' };
   const [f, setF] = useState(blank);
   const [complex, setComplex] = useState(false);
   const act = useAction();
@@ -117,27 +117,55 @@ function ItemModal({ item, categories, onClose, onSaved }) {
     if (isNew) { setF(blank); setComplex(false); return; }
     const v = fromVariants(item.variants);
     setComplex(v.complex);
-    setF({ sport: item.sport, category: item.category, brand: item.brand, name: item.name, level: item.level || '', price: (item.suggestedCents / 100).toFixed(2), allowStringing: item.allowStringing, optName: v.name, optValues: v.values });
+    setF({ sport: item.sport, category: item.category, brand: item.brand, name: item.name, model: item.model || item.name, level: item.level || '', price: (item.suggestedCents / 100).toFixed(2), allowStringing: item.allowStringing, attributes: item.attributes || {}, optName: v.name, optValues: v.values });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item]);
   if (!item) return <Modal open={false} onClose={onClose} title="" />;
+  const sportTemplates = templates.filter((t) => t.sport === f.sport);
+  const tpl = sportTemplates.find((t) => t.name.toLowerCase() === (f.category || '').toLowerCase());
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const changeSport = (e) => {
+    const s = e.target.value;
+    const first = templates.find((t) => t.sport === s);
+    setF({ ...f, sport: s, category: first?.name || '', allowStringing: !!first?.allowStringingDefault, attributes: {} });
+  };
+  const changeCategory = (e) => {
+    const c = e.target.value;
+    const match = sportTemplates.find((t) => t.name === c);
+    setF({ ...f, category: c, ...(isNew && match ? { allowStringing: !!match.allowStringingDefault } : {}) });
+  };
   const save = () => act.run(async () => {
-    const body = { sport: f.sport, category: f.category, brand: f.brand, name: f.name, level: f.level || null, suggestedCents: toCents(f.price), allowStringing: f.allowStringing, ...(!complex && { variants: toVariants(f.optName, f.optValues) }) };
+    const body = { sport: f.sport, category: f.category, templateId: tpl?.id || null, brand: f.brand, name: f.name, model: f.model || f.name, level: f.level || null, suggestedCents: toCents(f.price), attributes: f.attributes, allowStringing: f.allowStringing, ...(!complex && { variants: toVariants(f.optName, f.optValues) }) };
     await api(isNew ? '/admin/catalog' : '/admin/catalog/' + item.id, { method: isNew ? 'POST' : 'PATCH', body });
     onSaved(isNew ? 'Item added' : 'Item saved');
   });
   return (
     <Modal open onClose={onClose} title={isNew ? 'Add a catalogue item' : `Edit ${item.brand} ${item.name}`}>
-      <div className="stack" style={{ gap: 12, minWidth: 'min(600px, 84vw)' }}>
+      <div className="stack" style={{ gap: 12, minWidth: 'min(620px, 84vw)' }}>
         <div className="grid g2" style={{ gap: 12 }}>
-          <Field label="Sport"><select value={f.sport} onChange={set('sport')}>{SPORTS.map((s) => <option key={s}>{s}</option>)}</select></Field>
-          <Field label="Category"><input list="cat-list" value={f.category} onChange={set('category')} placeholder="e.g. Tennis racquet" /><datalist id="cat-list">{categories.map((c) => <option key={c} value={c} />)}</datalist></Field>
+          <Field label="Sport (Level 1)"><select value={f.sport} onChange={changeSport}>{SPORTS.map((s) => <option key={s}>{s}</option>)}</select></Field>
+          <Field label="Subcategory (Level 2)">
+            {sportTemplates.length > 0
+              ? <select value={f.category} onChange={changeCategory}>{sportTemplates.map((t) => <option key={t.id} value={t.name}>{t.name}</option>)}{!sportTemplates.some((t) => t.name === f.category) && f.category && <option value={f.category}>{f.category}</option>}</select>
+              : <><input list="cat-list" value={f.category} onChange={set('category')} placeholder="e.g. Rackets" /><datalist id="cat-list">{categories.map((c) => <option key={c} value={c} />)}</datalist></>}
+          </Field>
           <Field label="Brand"><input value={f.brand} onChange={set('brand')} /></Field>
-          <Field label="Model name"><input value={f.name} onChange={set('name')} /></Field>
-          <Field label="Skill level"><select value={f.level} onChange={set('level')}><option value="">Not set</option>{LEVELS.map((l) => <option key={l}>{l}</option>)}</select></Field>
+          <Field label="Product name"><input value={f.name} onChange={set('name')} /></Field>
+          <Field label="Model"><input value={f.model} onChange={set('model')} placeholder={f.name || 'Model code'} /></Field>
+          <Field label="Player level"><select value={f.level} onChange={set('level')}><option value="">Not set</option>{LEVELS.map((l) => <option key={l}>{l}</option>)}</select></Field>
           <Field label="Suggested price (INR)"><input inputMode="decimal" value={f.price} onChange={set('price')} /></Field>
         </div>
+        {tpl?.attributes?.length > 0 && (
+          <div className="grid g2" style={{ gap: 10 }}>
+            {tpl.attributes.map((a) => (
+              <Field key={a.key} label={a.label}>
+                {a.options
+                  ? <select value={f.attributes?.[a.key] || ''} onChange={(e) => setF({ ...f, attributes: { ...f.attributes, [a.key]: e.target.value } })}><option value="">—</option>{a.options.map((o) => <option key={o}>{o}</option>)}</select>
+                  : <input value={f.attributes?.[a.key] || ''} placeholder={a.placeholder || ''} onChange={(e) => setF({ ...f, attributes: { ...f.attributes, [a.key]: e.target.value } })} />}
+              </Field>
+            ))}
+          </div>
+        )}
         {complex
           ? <div className="banner">This item has more than one kind of option. Update its options through CSV import.</div>
           : <div className="grid g2" style={{ gap: 12 }}>
@@ -168,7 +196,7 @@ function ImportModal({ open, onClose, onDone }) {
     setRows(parsed.slice(1).filter((r) => r.some((c) => c.trim())).map((r) => Object.fromEntries(IMPORT_COLS.map((c) => [c, idx[c] >= 0 ? (r[idx[c]] || '').trim() : '']))));
   };
   const template = () => {
-    const csv = IMPORT_COLS.join(',') + '\nTennis,Tennis racquet,Wilson,Example 100,Intermediate,199.00,grip,L2,,,yes\nTennis,Tennis racquet,Wilson,Example 100,Intermediate,199.00,grip,L3,,,yes\n';
+    const csv = IMPORT_COLS.join(',') + '\nBadminton,Rackets,Yonex,Astrox 99 Pro,Pro,18500,weight,4U,gripSize,G5,yes\nBadminton,Rackets,Yonex,Astrox 99 Pro,Pro,18500,weight,3U,gripSize,G4,yes\n';
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'catalogue-template.csv'; a.click();
   };
   const go = () => act.run(async () => {

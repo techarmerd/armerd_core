@@ -41,12 +41,13 @@ export default function POS() {
   const variants = useMemo(() => (products || []).flatMap((p) => p.variants.map((v) => ({ ...v, product: p }))), [products]);
   const sports = ['All', 'Services', ...new Set((products || []).filter((p) => p.category !== 'Service').map((p) => p.sport))];
   const shown = variants.filter((v) => {
+    if (!v.isService && v.product.sellPos === false) return false;
     if (sport === 'Services' && !v.isService) return false;
     if (sport !== 'All' && sport !== 'Services' && v.product.sport !== sport) return false;
     if (v.unit === 'm') return false;
     if (!q) return true;
     const s = q.toLowerCase();
-    return v.product.name.toLowerCase().includes(s) || v.sku.toLowerCase().includes(s) || v.barcode === q || (v.product.brand || '').toLowerCase().includes(s);
+    return v.product.name.toLowerCase().includes(s) || v.sku.toLowerCase().includes(s) || v.barcode === q || (v.product.brand || '').toLowerCase().includes(s) || (v.product.model || '').toLowerCase().includes(s);
   });
 
   const stockAt = (v) => (v.isService ? Infinity : v.stockByLocation?.[loc] ?? 0);

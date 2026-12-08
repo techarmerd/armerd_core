@@ -10,6 +10,7 @@ import { requireAuth, roles } from '../lib/auth.js';
 import { audit } from '../lib/audit.js';
 import { payments } from '../lib/payments.js';
 import { getClubModules } from '../lib/features.js';
+import { ALLOWED_SPORTS, ensureClubCategories, slugifyCategory } from '../lib/taxonomy.js';
 
 // ---- Routes that do not need an existing club ----
 export const clubsPublic = Router();
@@ -20,7 +21,7 @@ const createSchema = z.object({
   city: z.string().trim().optional(),
   country: z.string().trim().toUpperCase().length(2, 'Choose the club’s country').default('IN'),
   postcode: z.string().trim().min(3, 'Enter the club’s pincode or postcode').max(12),
-  sports: z.array(z.string()).min(1, 'Pick at least one sport')
+  sports: z.array(z.enum(ALLOWED_SPORTS)).min(1, 'Pick at least one sport (Badminton or Pickleball)')
 });
 
 // What a new club starts with, by country: its clock and Armerd's delivery fee. Currency and tax come from the market.
@@ -43,6 +44,7 @@ clubsPublic.post('/', requireAuth, async (req, res) => {
     } });
     await tx.location.create({ data: { clubId: c.id, name: 'Pro shop', isDefault: true } });
     await tx.clubStaff.create({ data: { clubId: c.id, userId: req.user.id, role: 'OWNER' } });
+    await ensureClubCategories(tx, c.id, body.sports);
     await tx.product.create({
       data: {
         clubId: c.id, name: 'Stringing service', sport: 'Service', category: 'Service', sellOnline: false,
@@ -50,14 +52,20 @@ clubsPublic.post('/', requireAuth, async (req, res) => {
       }
     });
     return c;
-  });
+  }, { timeout: 15000 });
   req.actorKind = 'STAFF';
   await audit(req, { clubId: club.id, action: 'club.created', target: club.slug });
   res.status(201).json({ ...club, locationFound: club.lat != null });
 });
 
-clubsPublic.get('/templates', async (_req, res) => {
-  res.json(await prisma.categoryTemplate.findMany({ orderBy: [{ sport: 'asc' }, { name: 'asc' }] }));
+clubsPublic.get('/sports', async (_req, res) => {
+  res.json(await prisma.sport.findMany({ where: { active: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }));
+});
+
+clubsPublic.get('/templates', async (req, res) => {
+  const where = { active: true };
+  if (req.query.sport) where.sport = String(req.query.sport);
+  res.json(await prisma.categoryTemplate.findMany({ where, orderBy: [{ sport: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }] }));
 });
 
 // ---- Routes scoped to /api/clubs/:clubId (clubAccess already ran) ----
@@ -91,7 +99,7 @@ clubScoped.get('/', async (req, res) => {
 const settingsSchema = z.object({
   name: z.string().trim().min(2).optional(),
   city: z.string().trim().optional(),
-  sports: z.array(z.string()).optional(),
+  sports: z.array(z.enum(ALLOWED_SPORTS)).min(1).optional(),
   returnWindowDays: z.number().int().min(0).max(365).optional(),
   taxRateBps: z.number().int().min(0).max(3000).optional(),
   shipFeeCents: z.number().int().min(0).optional(),
@@ -113,6 +121,7 @@ clubScoped.patch('/settings', roles('OWNER'), async (req, res) => {
     data.lat = geo.lat; data.lng = geo.lng;
   }
   const club = await prisma.club.update({ where: { id: req.club.id }, data });
+  if (data.sports) await ensureClubCategories(prisma, club.id, club.sports);
   await audit(req, { clubId: club.id, action: 'club.settings', data });
   res.json(club);
 });
@@ -172,6 +181,59 @@ clubScoped.delete('/staff/:staffId', roles('OWNER'), async (req, res) => {
   await prisma.clubStaff.delete({ where: { id: s.id } });
   await audit(req, { clubId: req.club.id, action: 'staff.removed', target: s.userId });
   res.json({ ok: true });
+});
+
+clubScoped.get('/categories', async (req, res) => {
+  await ensureClubCategories(prisma, req.club.id, req.club.sports || ALLOWED_SPORTS);
+  const where = { clubId: req.club.id };
+  if (req.query.sport) where.sport = String(req.query.sport);
+  if (req.query.active !== 'all') where.active = true;
+  const rows = await prisma.clubCategory.findMany({
+    where,
+    include: {
+      template: true,
+      _count: { select: { products: { where: { archived: false } } } }
+    },
+    orderBy: [{ sport: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }]
+  });
+  res.json(rows.map(({ _count, ...c }) => ({ ...c, productCount: _count.products })));
+});
+
+clubScoped.post('/categories', roles('OWNER', 'STAFF'), async (req, res) => {
+  const b = parse(z.object({
+    sport: z.enum(ALLOWED_SPORTS),
+    name: z.string().trim().min(2, 'Enter a category name').max(50),
+    templateId: z.string().optional().nullable(),
+    sortOrder: z.number().int().min(0).max(999).default(100)
+  }), req.body);
+  const slug = slugifyCategory(b.name);
+  const existing = await prisma.clubCategory.findFirst({
+    where: { clubId: req.club.id, sport: b.sport, OR: [{ slug }, { name: { equals: b.name, mode: 'insensitive' } }] }
+  });
+  if (existing && existing.active) throw badRequest(`${b.name} already exists under ${b.sport}.`);
+  const row = existing
+    ? await prisma.clubCategory.update({ where: { id: existing.id }, data: { active: true, name: b.name, templateId: b.templateId ?? existing.templateId }, include: { template: true } })
+    : await prisma.clubCategory.create({
+        data: { clubId: req.club.id, sport: b.sport, slug, name: b.name, templateId: b.templateId || null, isCustom: true, sortOrder: b.sortOrder },
+        include: { template: true }
+      });
+  if (!req.club.sports?.includes(b.sport)) {
+    await prisma.club.update({ where: { id: req.club.id }, data: { sports: [...(req.club.sports || []), b.sport] } });
+  }
+  res.status(201).json(row);
+});
+
+clubScoped.patch('/categories/:catId', roles('OWNER', 'STAFF'), async (req, res) => {
+  const b = parse(z.object({
+    name: z.string().trim().min(2).max(50).optional(),
+    active: z.boolean().optional(),
+    sortOrder: z.number().int().min(0).max(999).optional(),
+    templateId: z.string().nullable().optional()
+  }), req.body);
+  const existing = await prisma.clubCategory.findFirst({ where: { id: req.params.catId, clubId: req.club.id } });
+  if (!existing) throw badRequest('Category not found');
+  const data = { ...b, ...(b.name && { slug: slugifyCategory(b.name) }) };
+  res.json(await prisma.clubCategory.update({ where: { id: existing.id }, data, include: { template: true } }));
 });
 
 clubScoped.get('/activity', roles('OWNER'), async (req, res) => {

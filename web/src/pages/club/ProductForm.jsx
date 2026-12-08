@@ -15,6 +15,7 @@ export default function ProductForm() {
   const capi = useClubApi();
   const nav = useNavigate();
   const { data: templates } = useApi('/clubs/templates');
+  const { data: clubCategories } = useApi(`/clubs/${club.id}/categories`);
   const { data: existing, reload } = useApi(isNew ? null : `/clubs/${club.id}/products/${productId}`);
   const [form, setForm] = useState(null);
   const [stockModal, setStockModal] = useState(null); // { kind, variant }
@@ -24,34 +25,55 @@ export default function ProductForm() {
 
   useEffect(() => {
     if (isNew && templates && !form) {
-      const t = templates[0];
-      setForm({ name: '', brand: '', sport: club.sports[0] || 'Tennis', templateId: t?.id || '', category: t?.name || '', attributes: {}, sellOnline: true, allowStringing: false, variants: [blankVariant(t?.variantOptions || [])] });
+      const sport = club.sports?.[0] || 'Badminton';
+      const t = templates.find((x) => x.sport === sport) || templates[0];
+      setForm({ name: '', brand: '', model: '', sport, templateId: t?.id || '', category: t?.name || '', attributes: {}, sellPos: true, sellOnline: true, allowStringing: !!t?.allowStringingDefault, variants: [blankVariant(t?.variantOptions || [])] });
     }
     if (existing) {
       setForm({
-        name: existing.name, brand: existing.brand || '', sport: existing.sport, templateId: existing.templateId || '', category: existing.category,
-        attributes: existing.attributes || {}, sellOnline: existing.sellOnline, allowStringing: existing.allowStringing,
+        name: existing.name, brand: existing.brand || '', model: existing.model || '', sport: existing.sport, templateId: existing.templateId || '', category: existing.category,
+        attributes: existing.attributes || {}, sellPos: existing.sellPos !== false, sellOnline: existing.sellOnline, allowStringing: existing.allowStringing,
         variants: existing.variants.map((v) => ({ ...v, price: (v.priceCents / 100).toFixed(2), cost: v.costCents != null ? (v.costCents / 100).toFixed(2) : '' }))
       });
     }
   }, [isNew, templates, existing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!form || !templates) return <Loading />;
+  const sportTemplates = templates.filter((t) => t.sport === form.sport);
   const template = templates.find((t) => t.id === form.templateId);
+  const customCats = (clubCategories || []).filter((c) => c.sport === form.sport && c.isCustom);
   const optionNames = [...new Set([...(template?.variantOptions || []), ...form.variants.flatMap((v) => Object.keys(v.options || {}))])];
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const setVar = (i, k, v) => setForm((f) => ({ ...f, variants: f.variants.map((x, j) => (j === i ? { ...x, [k]: v } : x)) }));
   const setOpt = (i, k, v) => setForm((f) => ({ ...f, variants: f.variants.map((x, j) => (j === i ? { ...x, options: { ...x.options, [k]: v } } : x)) }));
 
+  const changeSport = (nextSport) => {
+    const firstTpl = templates.find((x) => x.sport === nextSport);
+    setForm((f) => ({
+      ...f,
+      sport: nextSport,
+      templateId: firstTpl?.id || '',
+      category: firstTpl?.name || '',
+      allowStringing: isNew ? !!firstTpl?.allowStringingDefault : f.allowStringing,
+      variants: f.variants.map((v) => ({ ...v, options: Object.fromEntries((firstTpl?.variantOptions || []).map((o) => [o, v.options?.[o] || ''])) }))
+    }));
+  };
+
   const pickTemplate = (id) => {
     const t = templates.find((x) => x.id === id);
-    setForm((f) => ({ ...f, templateId: id, category: t ? t.name : f.category, variants: f.variants.map((v) => ({ ...v, options: Object.fromEntries((t?.variantOptions || []).map((o) => [o, v.options?.[o] || ''])) })) }));
+    setForm((f) => ({
+      ...f,
+      templateId: id,
+      category: t ? t.name : f.category,
+      allowStringing: isNew && t ? !!t.allowStringingDefault : f.allowStringing,
+      variants: f.variants.map((v) => ({ ...v, options: Object.fromEntries((t?.variantOptions || []).map((o) => [o, v.options?.[o] || ''])) }))
+    }));
   };
 
   const save = () => act.run(async () => {
     const body = {
-      name: form.name, brand: form.brand || null, sport: form.sport, category: form.category, templateId: form.templateId || null,
-      attributes: form.attributes, sellOnline: form.sellOnline, allowStringing: form.allowStringing,
+      name: form.name, brand: form.brand || null, model: form.model || null, sport: form.sport, category: form.category, templateId: form.templateId || null,
+      attributes: form.attributes, sellPos: form.sellPos, sellOnline: form.sellOnline, allowStringing: form.allowStringing,
       variants: form.variants.map((v) => ({
         ...(v.id && { id: v.id }), sku: v.sku, barcode: v.barcode || null,
         options: Object.fromEntries(Object.entries(v.options || {}).filter(([, val]) => val)),
@@ -100,12 +122,16 @@ export default function ProductForm() {
           <section className="card pad stack">
             <h2>Details</h2>
             <div className="grid g3" style={{ gap: 12 }}>
-              <Field label="Name"><input value={form.name} onChange={(e) => set('name', e.target.value)} /></Field>
+              <Field label="Product name"><input value={form.name} onChange={(e) => set('name', e.target.value)} /></Field>
               <Field label="Brand"><input value={form.brand} onChange={(e) => set('brand', e.target.value)} /></Field>
-              <Field label="Sport"><select value={form.sport} onChange={(e) => set('sport', e.target.value)}>{[...SPORTS, 'Multi'].map((s) => <option key={s}>{s}</option>)}</select></Field>
-              <Field label="Category template"><select value={form.templateId} onChange={(e) => pickTemplate(e.target.value)}><option value="">No template</option>{templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
-              <Field label="Category name"><input value={form.category} onChange={(e) => set('category', e.target.value)} /></Field>
-              <Field label="Skill level" hint="Players can filter the shop by this"><select value={form.attributes.level || ''} onChange={(e) => set('attributes', { ...form.attributes, level: e.target.value })}><option value="">Not set</option>{['Beginner', 'Intermediate', 'Advanced', 'Pro', 'All levels'].map((l) => <option key={l}>{l}</option>)}</select></Field>
+              <Field label="Model" hint="Optional model code / name"><input value={form.model} onChange={(e) => set('model', e.target.value)} placeholder={form.name || 'e.g. Astrox 99 Pro'} /></Field>
+              <Field label="Sport (Level 1)"><select value={form.sport} onChange={(e) => changeSport(e.target.value)}>{SPORTS.map((s) => <option key={s}>{s}</option>)}{!SPORTS.includes(form.sport) && <option value={form.sport}>{form.sport}</option>}</select></Field>
+              <Field label="Subcategory spec template"><select value={form.templateId} onChange={(e) => pickTemplate(e.target.value)}><option value="">Custom / none</option>{sportTemplates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
+              <Field label="Subcategory name (Level 2)" hint="Pick standard or type club custom">
+                <input list="club-cat-list" value={form.category} onChange={(e) => set('category', e.target.value)} />
+                <datalist id="club-cat-list">{[...sportTemplates.map((t) => t.name), ...customCats.map((c) => c.name)].filter((v, i, a) => a.indexOf(v) === i).map((c) => <option key={c} value={c} />)}</datalist>
+              </Field>
+              <Field label="Player level" hint="Players can filter the shop by this"><select value={form.attributes.level || ''} onChange={(e) => set('attributes', { ...form.attributes, level: e.target.value })}><option value="">Not set</option>{['Beginner', 'Intermediate', 'Advanced', 'Pro', 'All levels'].map((l) => <option key={l}>{l}</option>)}</select></Field>
             </div>
           </section>
           {template && template.attributes.length > 0 && (
@@ -116,7 +142,7 @@ export default function ProductForm() {
                   <Field key={a.key} label={a.label}>
                     {a.options ? (
                       <select value={form.attributes[a.key] || ''} onChange={(e) => set('attributes', { ...form.attributes, [a.key]: e.target.value })}><option value="">—</option>{a.options.map((o) => <option key={o}>{o}</option>)}</select>
-                    ) : <input value={form.attributes[a.key] || ''} onChange={(e) => set('attributes', { ...form.attributes, [a.key]: e.target.value })} />}
+                    ) : <input value={form.attributes[a.key] || ''} placeholder={a.placeholder || ''} onChange={(e) => set('attributes', { ...form.attributes, [a.key]: e.target.value })} />}
                   </Field>
                 ))}
               </div>
@@ -156,9 +182,9 @@ export default function ProductForm() {
         <div className="stack">
           <section className="card pad">
             <h2 style={{ marginBottom: 6 }}>Where it sells</h2>
-            <label className="check"><input type="checkbox" checked disabled />Point of sale</label>
+            <label className="check"><input type="checkbox" checked={form.sellPos} onChange={(e) => set('sellPos', e.target.checked)} />Point of sale</label>
             <label className="check"><input type="checkbox" checked={form.sellOnline} onChange={(e) => set('sellOnline', e.target.checked)} />Online store and app</label>
-            <label className="check"><input type="checkbox" checked={form.allowStringing} onChange={(e) => set('allowStringing', e.target.checked)} />Offer stringing with this racquet</label>
+            <label className="check"><input type="checkbox" checked={form.allowStringing} onChange={(e) => set('allowStringing', e.target.checked)} />Offer stringing with this racket</label>
           </section>
           {!isNew && (
             <section className="card pad stack">

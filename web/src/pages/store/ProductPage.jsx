@@ -71,7 +71,7 @@ export default function ProductPage() {
         ) : <div className="pimg big" data-sport={product.sport} style={{ borderRadius: 18 }}><Gear product={product} />{data.sale && <span className="sale-tag">{data.sale}</span>}</div>}
         <div className="stack" style={{ gap: 16 }}>
           <div className="stack" style={{ gap: 4 }}>
-            <span className="muted">{product.brand} · {product.category}</span>
+            <span className="muted">{[product.brand, product.model && product.model !== product.name ? product.model : null, product.sport, product.category].filter(Boolean).join(' · ')}</span>
             <h1>{product.name}</h1>
             <span style={{ fontSize: 22, fontWeight: 600 }}>{variant ? money(variant.priceCents) : '—'}</span>
           </div>
@@ -150,9 +150,19 @@ export default function ProductPage() {
             <button className="btn primary big" style={{ flex: 1 }} disabled={!canOrder || !variant || available - inCart < qty || !stringingOk} onClick={() => addToCart(false)}>Add to cart</button>
             <button className="btn big" disabled={!canOrder || !variant || available - inCart < qty || !stringingOk} onClick={() => addToCart(true)}>Buy now</button>
           </div>
-          {Object.keys(product.attributes || {}).length > 0 && (
-            <div>{Object.entries(product.attributes).filter(([, v]) => v).map(([k, v]) => <div key={k} className="kv"><span className="muted">{titleCase(k.replace(/([A-Z])/g, ' $1'))}</span><span>{v}</span></div>)}</div>
-          )}
+          {(() => {
+            const labelMap = Object.fromEntries((product.template?.attributes || []).map((a) => [a.key, a.label]));
+            const specs = [
+              ...(product.brand ? [['Brand', product.brand]] : []),
+              ...(product.model ? [['Model', product.model]] : []),
+              ...Object.entries(product.attributes || {})
+                .filter(([, v]) => v)
+                .map(([k, v]) => [k === 'level' ? 'Player level' : (labelMap[k] || titleCase(k.replace(/([A-Z])/g, ' $1'))), v])
+            ];
+            return specs.length > 0 && (
+              <div>{specs.map(([label, val]) => <div key={label} className="kv"><span className="muted">{label}</span><span>{val}</span></div>)}</div>
+            );
+          })()}
           <span className="small muted">Returns within {club.returnWindowDays} days if unused. Pickup is free. Same-day delivery is {money(club.shipFeeCents)} within {club.deliveryRadiusMi} miles of the club.</span>
         </div>
       </div>

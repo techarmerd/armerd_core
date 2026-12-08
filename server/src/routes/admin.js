@@ -21,6 +21,7 @@ import deliveryAdmin from './adminDelivery.js';
 import opsAdmin from './adminOps.js';
 import { commissionFor, checkList, getSlabs } from '../lib/commission.js';
 import { clubOrderRows } from '../lib/finance.js';
+import { ALLOWED_SPORTS, ensureClubCategories } from '../lib/taxonomy.js';
 
 const r = Router();
 r.use(requireAdmin);
@@ -127,7 +128,7 @@ r.get('/clubs/:id', async (req, res) => {
 // Create a club for someone (a sales-assisted onboarding): the club, its first location and an owner login.
 const createClubSchema = z.object({
   name: z.string().trim().min(2), city: z.string().trim().min(2), country: z.string().length(2), postcode: z.string().trim().min(2),
-  sports: z.array(z.string()).min(1), ownerName: z.string().trim().min(2), ownerEmail: z.string().trim().toLowerCase().email(),
+  sports: z.array(z.enum(ALLOWED_SPORTS)).min(1), ownerName: z.string().trim().min(2), ownerEmail: z.string().trim().toLowerCase().email(),
   status: z.enum(['LIVE', 'ONBOARDING']).default('ONBOARDING')
 });
 r.post('/clubs', needs('clubs'), async (req, res) => {
@@ -150,15 +151,16 @@ r.post('/clubs', needs('clubs'), async (req, res) => {
     } });
     await tx.location.create({ data: { clubId: c.id, name: 'Pro shop', isDefault: true } });
     await tx.clubStaff.create({ data: { clubId: c.id, userId: owner.id, role: 'OWNER' } });
+    await ensureClubCategories(tx, c.id, b.sports);
     return c;
-  });
+  }, { timeout: 15000 });
   await audit(req, { clubId: club.id, action: 'admin.club_created', target: club.name, data: { owner: b.ownerEmail } });
   res.status(201).json({ club, tempPassword: temp, located: !!geo });
 });
 
 const editClubSchema = z.object({
   name: z.string().trim().min(2).optional(), city: z.string().trim().min(2).optional(), country: z.string().length(2).optional(), postcode: z.string().trim().min(2).optional(),
-  sports: z.array(z.string()).min(1).optional(), deliveryRadiusMi: z.number().min(0.5).max(40).optional(), taxRateBps: z.number().int().min(0).max(5000).optional(),
+  sports: z.array(z.enum(ALLOWED_SPORTS)).min(1).optional(), deliveryRadiusMi: z.number().min(0.5).max(40).optional(), taxRateBps: z.number().int().min(0).max(5000).optional(),
   currency: z.string().length(3).optional(), shipFeeCents: z.number().int().min(0).optional(), returnWindowDays: z.number().int().min(0).max(120).optional(),
   lat: z.number().min(-90).max(90).optional(), lng: z.number().min(-180).max(180).optional(),
   addressLine: z.string().trim().max(160).nullable().optional(), phone: z.string().trim().max(30).nullable().optional(), hours: z.string().trim().max(400).nullable().optional()
@@ -176,6 +178,7 @@ r.patch('/clubs/:id', needs('clubs'), async (req, res) => {
     data.lat = geo.lat; data.lng = geo.lng;
   }
   const updated = await prisma.club.update({ where: { id: club.id }, data });
+  if (b.sports) await ensureClubCategories(prisma, club.id, updated.sports);
   const changed = Object.keys(b).filter((k) => JSON.stringify(b[k]) !== JSON.stringify(club[k]));
   await audit(req, { clubId: club.id, action: 'admin.club_edited', target: changed.join(', '), data: Object.fromEntries(changed.map((k) => [k, { from: club[k], to: b[k] }])) });
   res.json(updated);

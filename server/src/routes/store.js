@@ -73,8 +73,8 @@ store.get('/showcase', async (_req, res) => {
       const inStock = variants.reduce((s, v) => s + Math.max(v.stock, 0), 0);
       if (!variants.length || inStock <= 0) continue;
       products.push({
-        id: p.id, name: p.name, brand: p.brand, sport: p.sport, category: p.category,
-        level: p.attributes?.level || null, allowStringing: p.allowStringing,
+        id: p.id, name: p.name, brand: p.brand, model: p.model, sport: p.sport, category: p.category,
+        level: p.attributes?.level || null, attributes: p.attributes, allowStringing: p.allowStringing,
         fromCents: Math.min(...variants.map((v) => v.priceCents)), currency: club.currency, inStock,
         club: { slug: club.slug, name: club.name, city: club.city, country: club.country }
       });
@@ -111,7 +111,7 @@ store.get('/products', async (req, res) => {
     const where = { clubId: club.id, archived: false, sellOnline: true, NOT: { category: 'Service' } };
     if (sport) where.sport = String(sport);
     if (category) where.category = String(category);
-    if (q) where.OR = [{ name: { contains: String(q), mode: 'insensitive' } }, { brand: { contains: String(q), mode: 'insensitive' } }];
+    if (q) where.OR = [{ name: { contains: String(q), mode: 'insensitive' } }, { model: { contains: String(q), mode: 'insensitive' } }, { brand: { contains: String(q), mode: 'insensitive' } }];
     const rows = await prisma.product.findMany({ where, include: { variants: true, images: { orderBy: { position: 'asc' }, take: 1 } } });
     const stock = await stockFor(club.id);
     const promos = await activeAutomaticPromos(club.id);
@@ -126,8 +126,8 @@ store.get('/products', async (req, res) => {
       const g = groups.get(key);
       if (!g) {
         groups.set(key, {
-          id: p.id, name: p.name, brand: p.brand, sport: p.sport, category: p.category,
-          level: p.attributes?.level || null, allowStringing: p.allowStringing,
+          id: p.id, name: p.name, brand: p.brand, model: p.model, sport: p.sport, category: p.category,
+          level: p.attributes?.level || null, attributes: p.attributes, allowStringing: p.allowStringing,
           fromCents, inStock, clubCount: 1, bestStock: inStock, distanceMi, sameDay, currency: club.currency,
           image: p.images[0]?.url || null, sale: productSale(promos, p),
           club: { slug: club.slug, name: club.name, city: club.city, country: club.country }
@@ -250,7 +250,7 @@ store.get('/:slug', async (req, res) => {
   const where = { clubId: club.id, archived: false, sellOnline: true };
   if (sport) where.sport = String(sport);
   if (category) where.category = String(category);
-  if (q) where.OR = [{ name: { contains: String(q), mode: 'insensitive' } }, { brand: { contains: String(q), mode: 'insensitive' } }];
+  if (q) where.OR = [{ name: { contains: String(q), mode: 'insensitive' } }, { model: { contains: String(q), mode: 'insensitive' } }, { brand: { contains: String(q), mode: 'insensitive' } }];
   const products = await prisma.product.findMany({ where, include: { variants: true, images: { orderBy: { position: 'asc' }, take: 1 } }, orderBy: { name: 'asc' } });
   const stock = await stockFor(club.id);
   const promos = await activeAutomaticPromos(club.id);
@@ -264,7 +264,7 @@ store.get('/:slug', async (req, res) => {
       const variants = p.variants.filter((v) => !v.isService).map((v) => withStock(v, stock));
       const prices = variants.map((v) => v.priceCents);
       return {
-        id: p.id, name: p.name, brand: p.brand, sport: p.sport, category: p.category, attributes: p.attributes, allowStringing: p.allowStringing,
+        id: p.id, name: p.name, brand: p.brand, model: p.model, sport: p.sport, category: p.category, attributes: p.attributes, allowStringing: p.allowStringing,
         fromCents: prices.length ? Math.min(...prices) : 0, image: p.images[0]?.url || null, sale: productSale(promos, p),
         inStock: variants.reduce((s, v) => s + Math.max(v.stock, 0), 0),
         options: variantOptionValues(variants)
@@ -281,7 +281,7 @@ function variantOptionValues(variants) {
 
 store.get('/:slug/products/:id', async (req, res) => {
   const club = await liveClub(req.params.slug);
-  const p = await prisma.product.findFirst({ where: { id: req.params.id, clubId: club.id, archived: false, sellOnline: true }, include: { variants: true, images: { orderBy: { position: 'asc' } } } });
+  const p = await prisma.product.findFirst({ where: { id: req.params.id, clubId: club.id, archived: false, sellOnline: true }, include: { variants: true, template: true, images: { orderBy: { position: 'asc' } } } });
   if (!p) throw notFound('Product not found');
   const variants = p.variants.filter((v) => !v.isService);
   const stock = await stockFor(club.id, variants.map((v) => v.id));
