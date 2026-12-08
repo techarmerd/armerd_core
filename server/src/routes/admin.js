@@ -115,14 +115,30 @@ r.get('/clubs/:id', async (req, res) => {
   if (!club) throw notFound('Club not found');
   const S = await getSettings();
   const since = new Date(Date.now() - 30 * 86400000);
-  const [gmv, fees, audits, payouts, products] = await Promise.all([
+  const [gmv, fees, audits, payouts, products, ordersTotal, payoutsTotal, disputesTotal, poTotal] = await Promise.all([
     prisma.order.aggregate({ where: { clubId: club.id, createdAt: { gte: since }, status: { not: 'CANCELLED' } }, _sum: { totalCents: true }, _count: { _all: true } }),
     prisma.order.aggregate({ where: { clubId: club.id, createdAt: { gte: since } }, _sum: { feeCents: true } }),
     prisma.auditLog.findMany({ where: { clubId: club.id }, orderBy: { createdAt: 'desc' }, take: 30, include: { actor: { select: { name: true } } } }),
     prisma.payout.findMany({ where: { clubId: club.id }, orderBy: { periodEnd: 'desc' }, take: 6 }),
-    prisma.product.count({ where: { clubId: club.id, archived: false } })
+    prisma.product.count({ where: { clubId: club.id, archived: false } }),
+    prisma.order.count({ where: { clubId: club.id } }),
+    prisma.payout.count({ where: { clubId: club.id } }),
+    prisma.dispute.count({ where: { clubId: club.id } }),
+    prisma.purchaseOrder.count({ where: { clubId: club.id } })
   ]);
-  res.json({ ...club, commission: await commissionFor(club), products, payouts, checklist: await onboardingChecklist(club.id), gmv30Cents: gmv._sum.totalCents || 0, orders30: gmv._count._all, fees30Cents: fees._sum.feeCents || 0, audits });
+  res.json({
+    ...club,
+    commission: await commissionFor(club),
+    products,
+    payouts,
+    canDelete: ordersTotal + payoutsTotal + disputesTotal + poTotal === 0,
+    historyCounts: { orders: ordersTotal, payouts: payoutsTotal, disputes: disputesTotal, purchaseOrders: poTotal },
+    checklist: await onboardingChecklist(club.id),
+    gmv30Cents: gmv._sum.totalCents || 0,
+    orders30: gmv._count._all,
+    fees30Cents: fees._sum.feeCents || 0,
+    audits
+  });
 });
 
 // Create a club for someone (a sales-assisted onboarding): the club, its first location and an owner login.
@@ -249,6 +265,91 @@ r.post('/clubs/:id/owner', needs('clubs'), async (req, res) => {
   });
   await audit(req, { clubId: club.id, action: 'admin.owner_changed', target: b.email });
   res.json({ ok: true, tempPassword: temp });
+});
+
+r.delete('/clubs/:id', needs('clubs'), async (req, res) => {
+  needReason(req);
+  const club = await prisma.club.findUnique({ where: { id: req.params.id } });
+  if (!club) throw notFound('Club not found');
+  const [orders, payouts, disputes, purchaseOrders] = await Promise.all([
+    prisma.order.count({ where: { clubId: club.id } }),
+    prisma.payout.count({ where: { clubId: club.id } }),
+    prisma.dispute.count({ where: { clubId: club.id } }),
+    prisma.purchaseOrder.count({ where: { clubId: club.id } })
+  ]);
+  if (orders + payouts + disputes + purchaseOrders > 0) {
+    throw badRequest('This club already has orders, purchase orders, disputes, or payouts and cannot be deleted. Pause the store instead.');
+  }
+
+  const deletedOrphanUsers = await prisma.$transaction(async (tx) => {
+    const staffRows = await tx.clubStaff.findMany({ where: { clubId: club.id }, select: { userId: true } });
+    const staffUserIds = [...new Set(staffRows.map((s) => s.userId))];
+
+    // Tier 1: leaf children referencing membership, variant, product, location, or club
+    await Promise.all([
+      tx.accountEntry.deleteMany({ where: { membership: { clubId: club.id } } }),
+      tx.damageLog.deleteMany({ where: { clubId: club.id } }),
+      tx.stockMovement.deleteMany({ where: { clubId: club.id } }),
+      tx.stringJob.deleteMany({ where: { clubId: club.id } }),
+      tx.productImage.deleteMany({ where: { clubId: club.id } }),
+      tx.delivery.deleteMany({ where: { clubId: club.id } }),
+      tx.closedDay.deleteMany({ where: { clubId: club.id } }),
+      tx.clubAlert.deleteMany({ where: { clubId: club.id } }),
+      tx.promotion.deleteMany({ where: { clubId: club.id } }),
+      tx.cashUp.deleteMany({ where: { clubId: club.id } }),
+      tx.catalogRequest.deleteMany({ where: { clubId: club.id } })
+    ]);
+    // Tier 2: intermediate parents
+    await Promise.all([
+      tx.statement.deleteMany({ where: { clubId: club.id } }),
+      tx.variant.deleteMany({ where: { clubId: club.id } }),
+      tx.vendor.deleteMany({ where: { clubId: club.id } })
+    ]);
+    // Tier 3: direct Club dependencies
+    await Promise.all([
+      tx.membership.deleteMany({ where: { clubId: club.id } }),
+      tx.product.deleteMany({ where: { clubId: club.id } }),
+      tx.clubCategory.deleteMany({ where: { clubId: club.id } }),
+      tx.location.deleteMany({ where: { clubId: club.id } }),
+      tx.clubStaff.deleteMany({ where: { clubId: club.id } })
+    ]);
+    // Tier 4: the Club itself
+    await tx.club.delete({ where: { id: club.id } });
+
+    const orphanEmails = [];
+    if (staffUserIds.length) {
+      const users = await tx.user.findMany({
+        where: { id: { in: staffUserIds }, isAdmin: false },
+        select: {
+          id: true,
+          email: true,
+          rider: { select: { id: true } },
+          _count: {
+            select: { addresses: true, notifications: true, staff: true, memberships: true, orders: true }
+          }
+        }
+      });
+      for (const u of users) {
+        const externalRefs =
+          (u.rider ? 1 : 0) +
+          u._count.addresses +
+          u._count.notifications +
+          u._count.staff +
+          u._count.memberships +
+          u._count.orders +
+          (await tx.auditLog.count({ where: { actorId: u.id, OR: [{ clubId: null }, { clubId: { not: club.id } }] } }));
+        if (externalRefs === 0) {
+          await tx.auditLog.updateMany({ where: { actorId: u.id, clubId: club.id }, data: { actorId: null } });
+          await tx.user.delete({ where: { id: u.id } });
+          orphanEmails.push(u.email);
+        }
+      }
+    }
+    return orphanEmails;
+  }, { timeout: 30000 });
+
+  await audit(req, { action: 'admin.club_deleted', target: club.name, data: { deletedClubId: club.id, slug: club.slug, deletedOrphanUsers } });
+  res.json({ ok: true, deletedClubId: club.id, deletedOrphanUsers });
 });
 
 // ================= Orders =================

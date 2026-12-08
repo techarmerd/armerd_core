@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { unitOf, distNum, fromUnit } from '../../units.js';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { api } from '../../api.js';
 import { useCan } from '../../auth.jsx';
-import { useApi, Loading, ErrorBox, StatusPill, Pill, Kpi, Modal, Field } from '../../components/ui.jsx';
+import { useApi, Loading, ErrorBox, StatusPill, Pill, Kpi, Modal, Field, useAction } from '../../components/ui.jsx';
 import { money, when, titleCase, toCents, SPORTS, COUNTRY_NAMES, periodLabel } from '../../format.js';
 import { useAdminAction, TempPassword, COUNTRY_FLAG } from './adminKit.jsx';
 import ClubCommission from './ClubCommission.jsx';
@@ -10,18 +11,27 @@ import CommissionOrders from '../../components/CommissionOrders.jsx';
 
 export default function ClubDetail() {
   const { id } = useParams();
+  const nav = useNavigate();
   const can = useCan();
   const { data: c, error, reload } = useApi('/admin/clubs/' + id);
   const markets = useApi('/admin/markets');
   const { act, toast, run } = useAdminAction(reload);
+  const delAct = useAction();
   const [sendBack, setSendBack] = useState(false);
   const [note, setNote] = useState('');
   const [owner, setOwner] = useState(false);
   const [temp, setTemp] = useState(null);
+  const [delOpen, setDelOpen] = useState(false);
+  const [delReason, setDelReason] = useState('');
   if (error) return <ErrorBox error={error} />;
   if (!c) return <Loading />;
   const cur = c.currency;
   const post = (label, path, body, opts) => run(label, path, body, opts);
+  const removeClub = () => delAct.run(async () => {
+    const reason = delReason.trim();
+    await api(`/admin/clubs/${c.id}`, { method: 'DELETE', body: { reason }, reason });
+    nav('/admin/clubs', { replace: true });
+  });
 
   return (
     <>
@@ -32,6 +42,7 @@ export default function ClubDetail() {
           <Link className="btn" to={'/club/' + c.id}>View as club</Link>
           {can('clubs') && c.status === 'LIVE' && <button className="btn danger" disabled={act.busy} onClick={() => post('Pause store', `/admin/clubs/${c.id}/status`, { status: 'PAUSED' })}>Pause store</button>}
           {can('clubs') && c.status === 'PAUSED' && <button className="btn primary" disabled={act.busy} onClick={() => post('Reopen store', `/admin/clubs/${c.id}/status`, { status: 'LIVE' })}>Reopen store</button>}
+          {can('clubs') && c.canDelete && <button className="btn danger" disabled={act.busy} onClick={() => { delAct.setError(null); setDelReason(''); setDelOpen(true); }}>Delete club</button>}
           {can('finance') && <button className="btn" disabled={act.busy} onClick={() => post(c.payoutsHeld ? 'Release payouts' : 'Hold payouts', `/admin/clubs/${c.id}/payouts`, { held: !c.payoutsHeld })}>{c.payoutsHeld ? 'Release payouts' : 'Hold payouts'}</button>}
         </div>
       </div>
@@ -93,6 +104,23 @@ export default function ClubDetail() {
         </div>
       </Modal>
       <OwnerModal open={owner} onClose={() => setOwner(false)} busy={act.busy} onSave={async (b) => { const r = await post('Change owner', `/admin/clubs/${c.id}/owner`, b); if (r) { setOwner(false); if (r.tempPassword) setTemp({ email: b.email, password: r.tempPassword }); } }} />
+      <Modal open={delOpen} onClose={() => setDelOpen(false)} title={`Delete ${c.name}?`}>
+        <div className="stack" style={{ gap: 12, minWidth: 'min(480px, 84vw)' }}>
+          <span className="muted small">
+            This permanently removes <strong>{c.name}</strong> along with its categories, locations, staff links, products, variants, and any unlinked owner login account. Clubs with orders, purchase orders, disputes, or payouts cannot be deleted.
+          </span>
+          <Field label="Reason (shown in the audit log)">
+            <input value={delReason} onChange={(e) => setDelReason(e.target.value)} placeholder="e.g. Duplicate or test club onboarding" autoFocus />
+          </Field>
+          <ErrorBox error={delAct.error} />
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button className="btn" onClick={() => setDelOpen(false)}>Cancel</button>
+            <button className="btn danger" disabled={delAct.busy || delReason.trim().length < 3} onClick={removeClub}>
+              {delAct.busy ? 'Deleting…' : 'Delete club permanently'}
+            </button>
+          </div>
+        </div>
+      </Modal>
       {toast}
     </>
   );
