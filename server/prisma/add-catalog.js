@@ -1,25 +1,33 @@
-// Brings an existing demo database up to date with catalog.js without resetting it:
-// tags Riverside products with their level and adds any missing extra products.
+// Brings an existing demo database up to date with templates + catalog.js without resetting it.
 import { prisma } from '../src/lib/db.js';
 import { move, defaultLocationId } from '../src/lib/stock.js';
-import { LEVELS, EXTRA_PRODUCTS, NEW_TEMPLATES } from './catalog.js';
+import { LEVELS, EXTRA_PRODUCTS } from './catalog.js';
+import { syncTaxonomy } from './seed-masters.js';
 
-const club = await prisma.club.findUnique({ where: { slug: 'riverside' } });
+const club = await prisma.club.findFirst({ orderBy: { createdAt: 'asc' } });
 if (!club) {
-  console.log('No Riverside club found. Run `npm run db:init` first.');
+  console.log('No club found. Skip demo update.');
   process.exit(0);
 }
 const locationId = await defaultLocationId(club.id);
-for (const [sport, name, attributes, variantOptions] of NEW_TEMPLATES) {
-  if (!(await prisma.categoryTemplate.findFirst({ where: { name } }))) await prisma.categoryTemplate.create({ data: { sport, name, attributes, variantOptions } });
-}
-const templates = Object.fromEntries((await prisma.categoryTemplate.findMany()).map((t) => [t.name, t.id]));
+const tax = await syncTaxonomy(prisma);
 
 let added = 0;
 for (const [p, variants] of EXTRA_PRODUCTS) {
   if (await prisma.variant.findFirst({ where: { clubId: club.id, sku: variants[0].sku } })) continue;
+  const tpl = tax.templateByKey.get(`${p.sport}|${p.category}`.toLowerCase());
   const created = await prisma.product.create({
-    data: { clubId: club.id, name: p.name, brand: p.brand, sport: p.sport, category: p.category, templateId: templates[p.category], attributes: p.attributes, allowStringing: !!p.allowStringing }
+    data: {
+      clubId: club.id,
+      name: p.name,
+      model: p.model || p.name,
+      brand: p.brand,
+      sport: p.sport,
+      category: p.category,
+      templateId: tpl?.id || null,
+      attributes: { ...p.attributes, ...(LEVELS[p.name] && { level: LEVELS[p.name] }) },
+      allowStringing: !!p.allowStringing
+    }
   });
   for (const v of variants) {
     const row = await prisma.variant.create({
@@ -30,17 +38,5 @@ for (const [p, variants] of EXTRA_PRODUCTS) {
   added++;
 }
 
-// The club sells every sport in the catalogue now.
-const sports = [...new Set([...club.sports, ...EXTRA_PRODUCTS.map(([p]) => p.sport)])];
-await prisma.club.update({ where: { id: club.id }, data: { sports } });
-
-let tagged = 0;
-for (const p of await prisma.product.findMany({ where: { clubId: club.id } })) {
-  const level = LEVELS[p.name];
-  if (!level || p.attributes?.level === level) continue;
-  await prisma.product.update({ where: { id: p.id }, data: { attributes: { ...p.attributes, level } } });
-  tagged++;
-}
-
-console.log(`Added ${added} products, tagged ${tagged} with a level.`);
+console.log(`Added ${added} products.`);
 await prisma.$disconnect();

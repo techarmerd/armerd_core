@@ -16,25 +16,30 @@ const LEVELS = [
 
 // What Armerd suggests per sport and level: [item, spec, why].
 const PICKS = {
-  Tennis: {
-    new: [['Racquet', 'Oversize head, 105–110 sq in, 255–280 g', 'A bigger sweet spot and easy power'], ['String', 'Multifilament at mid tension', 'Soft on the arm, more comfort'], ['Shoes', 'All-court tennis shoes', 'Lateral support for one pair that does it all']],
-    mid: [['Racquet', 'Mid-plus head, 98–102 sq in, 285–305 g', 'More control without losing depth'], ['String', 'Soft poly or a hybrid', 'Spin and control that still feels forgiving'], ['Shoes', 'Surface-specific outsole', 'Grip for the courts you actually play on']],
-    pro: [['Racquet', '95–98 sq in, 305–320 g, control frame', 'Precision on full swings'], ['String', 'Co-poly, tension tuned to you', 'Maximum spin and a predictable launch'], ['Setup', 'Weight and balance customisation', 'Frames matched to your specs']]
-  },
   Badminton: {
-    new: [['Racquet', 'Head-light or even balance, flexible shaft', 'Easier clears with less effort'], ['Shuttles', 'Nylon shuttles', 'Durable and good value for practice'], ['Shoes', 'Non-marking indoor court shoes', 'Grip and cushioning for quick steps']],
-    mid: [['Racquet', 'Medium-flex shaft, balance to suit your game', 'Room to grow into attack or defence'], ['Shuttles', 'Feather shuttles, club grade', 'True flight for proper rallies'], ['String', '22–25 lbs', 'A crisper feel with a forgiving sweet spot']],
-    pro: [['Racquet', 'Stiff shaft; head-heavy to attack, head-light for speed', 'Built around how you win points'], ['Shuttles', 'Tournament-grade feathers', 'Consistent speed at match pace'], ['String', '26 lbs and up, thin gauge', 'Sharp repulsion and control']]
-  },
-  Padel: {
-    new: [['Racket', 'Round shape, soft EVA core', 'A low sweet spot for control and comfort'], ['Shoes', 'Padel shoes with a herringbone sole', 'Grip on sand-filled turf'], ['Balls', 'Standard pressurised balls', 'The right bounce for learning']],
-    mid: [['Racket', 'Teardrop shape, medium foam', 'Balanced power and control'], ['Grip', 'Overgrip in your size', 'Better feel and less slip'], ['Shoes', 'Cushioned padel shoes', 'Support for longer matches']],
-    pro: [['Racket', 'Diamond shape, hard core, carbon face', 'Head-heavy power for smashes'], ['Protection', 'Frame protector and wrist cord', 'Keep a pricey racket intact'], ['Balls', 'Pro-grade balls', 'Faster and livelier at match pace']]
+    new: [['Racket', '4U–5U weight, head-light or even balance, flexible shaft', 'Easier clears with less effort'], ['Shuttlecocks', 'Nylon shuttles, medium speed', 'Durable and good value for practice'], ['Shoes', 'Non-marking indoor court shoes', 'Grip and cushioning for quick steps']],
+    mid: [['Racket', '4U weight, medium-flex shaft, G5 grip', 'Room to grow into attack or defence'], ['Shuttlecocks', 'Feather shuttles, club grade', 'True flight for proper rallies'], ['Strings', '0.66–0.68 mm at 24–25 lbs', 'A crisper feel with a forgiving sweet spot']],
+    pro: [['Racket', '3U/4U HM Graphite, stiff shaft, balanced or head-heavy', 'Built around how you win points'], ['Shuttlecocks', 'Tournament-grade goose feather', 'Consistent speed at match pace'], ['Strings', '0.63–0.65 mm at 26–29 lbs', 'Sharp repulsion and control']]
   },
   Pickleball: {
-    new: [['Paddle', 'Wide body, midweight 7.3–7.8 oz, polymer core', 'A forgiving face and easy control'], ['Balls', 'Indoor or outdoor balls to match your courts', 'The right bounce where you play'], ['Shoes', 'Court shoes, not runners', 'Lateral support for side-to-side moves']],
-    mid: [['Paddle', 'Carbon-fibre face, 14–16 mm core', 'More spin and a softer dink'], ['Grip', 'Overgrip or a cushioned handle', 'Comfort over long sessions'], ['Balls', 'Tournament-approved balls', 'Consistent play in league games']],
-    pro: [['Paddle', 'Elongated, thermoformed, 16 mm core', 'Reach and power with a stable feel'], ['Tuning', 'Edge weighting with lead tape', 'A bigger sweet spot, tuned to you'], ['Shoes', 'Low-profile court shoes', 'Fast first steps at the kitchen line']]
+    new: [['Paddle', 'Wide body, 7.8 oz, 13mm polymer core', 'A forgiving face and easy control'], ['Pickleballs', '40-hole outdoor or 26-hole indoor balls', 'The right bounce where you play'], ['Shoes', 'Court shoes, not runners', 'Lateral support for side-to-side moves']],
+    mid: [['Paddle', 'Graphite or carbon fiber face, 14–16mm polymer core', 'More spin and a softer dink'], ['Grips', 'Tacky or hex overgrip', 'Comfort over long sessions'], ['Pickleballs', 'USAP-approved tournament balls', 'Consistent play in league games']],
+    pro: [['Paddle', 'Raw T700 carbon fiber, 16mm polymer honeycomb core', 'Maximum dwell time, spin and control'], ['Tuning', 'Protective edge tape & tungsten weight strips', 'A larger sweet spot, tuned to you'], ['Shoes', 'Low-profile court shoes', 'Fast first steps at the kitchen line']]
+  },
+  Padel: {
+    new: [['Racket', 'Round shape, soft EVA core, low balance', 'A large sweet spot for control and arm comfort'], ['Shoes', 'Padel shoes with herringbone/clay sole', 'Grip on sand-filled artificial turf'], ['Padel balls', 'Pressurized tournament balls', 'Consistent bounce as you rally']],
+    mid: [['Racket', 'Teardrop shape, medium EVA or HR3 core', 'Balanced power and net control'], ['Grips', 'Sweat-absorbent overgrip or Hesacore', 'Secure hold during quick volleys'], ['Shoes', 'Mondo turf outsole with lateral chassis', 'Support for rapid pivots']],
+    pro: [['Racket', 'Diamond shape, 12K/18K carbon face, rough 3D spin surface', 'Explosive smash power and slice bite'], ['Bags', 'Thermal compartment paletero bag', 'Protects carbon frames from heat'], ['Accessories', 'Frame protector tape & ball pressurizer', 'Preserve edge integrity and ball bounce']]
+  },
+  Basketball: {
+    new: [['Basketballs', 'All-surface composite or rubber ball (Size 5/6/7)', 'Durable grip for outdoor and indoor play'], ['Shoes', 'Mid-top court shoes with cushioned EVA', 'Ankle stability for developing footwork'], ['Accessories', 'Crew socks & dual-action pump', 'Court-ready essentials']],
+    mid: [['Basketballs', 'Microfiber composite leather with deep channels', 'Consistent release on wood and concrete'], ['Protective gear', 'Compression knee sleeve or ankle brace', 'Confidence through contact'], ['Bags', 'Ball compartment backpack', 'Carry ball and shoes cleanly']],
+    pro: [['Basketballs', 'Official FIBA / indoor composite game ball', 'Soft leather tackiness out of the box'], ['Shoes', 'Air Zoom or Nitrogen-infused low-tops', 'Explosive first step and court feel'], ['Protective gear', 'Hex pad sleeves & lace-up brace', 'Pro-grade impact support']]
+  },
+  'Table Tennis': {
+    new: [['Bats & Blades', 'Pre-assembled 5-ply all-round control bat', 'Forgiving dwell time for stroke consistency'], ['Balls', '40+ ABS 2-Star or 3-Star training pack', 'Consistent true bounce'], ['Bags & Cases', 'Single padded bat wallet', 'Protects rubbers from dust']],
+    mid: [['Bats & Blades', '7-ply or offensive all-wood blade (Flared)', 'Crisper loop speed without losing feel'], ['Rubbers', '2.0 mm medium-sponge inverted rubber', 'Higher spin potential on topspins'], ['Grips & Glue', 'VOC-free water glue & rubber film', 'Easy sheet maintenance']],
+    pro: [['Bats & Blades', '5+2 Arylate-Carbon blade (Timo Boll ALC / Viscaria)', 'Precision power with sharp feedback'], ['Rubbers', 'Tenergy / Dignics 2.1 mm max sponge', 'Maximum spin and counter-loop power'], ['Shoes', 'Low-profile gum rubber shoes', 'Lightning lateral recovery']]
   }
 };
 const SPORTS = Object.keys(PICKS);
@@ -178,10 +183,10 @@ export default function Landing() {
       <main>
         <section className="mk-hero">
           <CourtLines />
-          <SportIcon sport="Tennis" className="mk-hero-icon" />
+          <SportIcon sport="Badminton" className="mk-hero-icon" />
           <div className="mk-wrap mk-hero-inner">
             <div className="mk-hero-copy">
-              <p className="mk-eyebrow">Tennis · Badminton · Padel · Pickleball · Basketball</p>
+              <p className="mk-eyebrow">Badminton · Pickleball · Padel · Basketball · Table Tennis</p>
               <h1>Gear that fits <span className="mk-accent-text">how you play.</span></h1>
               <p className="mk-lede">
                 Armerd matches racquets, strings and shoes to your level and playing style, from the
@@ -437,6 +442,15 @@ function SportIcon({ sport, className = '' }) {
           ))}
         </svg>
       );
+    case 'Table Tennis':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <circle cx="18" cy="18" r="14" fill="var(--accent)" stroke="currentColor" strokeWidth="2.6" />
+          <line x1="7" y1="26" x2="29" y2="26" stroke="currentColor" strokeWidth="2" />
+          <line x1="18" y1="32" x2="18" y2="45" stroke="currentColor" strokeWidth="5" strokeLinecap="round" />
+          <circle cx="38" cy="14" r="6" fill="#fff" stroke="currentColor" strokeWidth="2.2" />
+        </svg>
+      );
     case 'Basketball':
     default:
       return (
@@ -509,7 +523,7 @@ function CategoryGrid() {
   );
 }
 
-const BRANDS = ['Yonex', 'Babolat', 'Wilson', 'Asics', 'Head', 'Joola', 'Franklin', 'Bullpadel', 'Selkirk', 'Spalding', 'Nike', 'Skechers'];
+const BRANDS = ['Yonex', 'Li-Ning', 'Joola', 'Selkirk', 'Bullpadel', 'Nox', 'Spalding', 'Wilson', 'Nike', 'Butterfly', 'Stiga', 'Asics'];
 
 function BrandsRow() {
   return (
@@ -525,7 +539,7 @@ function BrandsRow() {
 }
 
 function LevelPicker() {
-  const [sport, setSport] = useState('Tennis');
+  const [sport, setSport] = useState('Badminton');
   const [level, setLevel] = useState('new');
   const current = LEVELS.find((l) => l.key === level);
   const sportSlide = useSlideIndicator(sport);
@@ -567,12 +581,12 @@ function LevelPicker() {
   );
 }
 
-const SHOWCASE_SPORTS = ['Tennis', 'Badminton', 'Padel', 'Pickleball', 'Basketball'];
-const LEVEL_FILTERS = [['', 'Any level'], ['New', 'New'], ['Intermediate', 'Intermediate'], ['Advanced', 'Advanced']];
+const SHOWCASE_SPORTS = ['Badminton', 'Pickleball', 'Padel', 'Basketball', 'Table Tennis'];
+const LEVEL_FILTERS = [['', 'Any level'], ['Beginner', 'Beginner'], ['Intermediate', 'Intermediate'], ['Advanced', 'Advanced'], ['Pro', 'Pro']];
 
 function Showcase() {
   const { data, error } = useApi('/store/showcase');
-  const [sport, setSport] = useState('Tennis');
+  const [sport, setSport] = useState('Badminton');
   const [level, setLevel] = useState('');
   const sportSlide = useSlideIndicator(sport, [data]);
   const levelSlide = useSlideIndicator(level, [data]);
@@ -610,7 +624,7 @@ function Showcase() {
         <div key={sport + '|' + level} className="mk-gear-grid mk-fade-swap">
           {items.map((p) => (
             <Link key={p.id} to={`/store/${p.club.slug}/p/${p.id}`} className="mk-gear-card">
-              <div className={'mk-gear-img mk-sport-' + p.sport.toLowerCase()}>
+              <div className={'mk-gear-img mk-sport-' + p.sport.toLowerCase().replace(/\s+/g, '-')}>
                 <SportIcon sport={p.sport} className="mk-gear-icon" />
                 {p.level && <span className={'mk-level-pill' + (p.level === 'All levels' ? ' all' : '')}>{p.level}</span>}
               </div>
@@ -661,22 +675,22 @@ function HeroVisual() {
           <span className="pill lime">Intermediate · Baseliner</span>
         </div>
         <div className="mk-match">
-          <span className="mk-thumb">T</span>
+          <span className="mk-thumb">B</span>
           <div className="mk-match-body">
-            <strong>Tour 100 racquet</strong>
-            <span className="muted small">100 sq in · 300 g · spin-friendly 16×19</span>
-            <span className="mk-why">Why: extra spin and depth from the baseline</span>
+            <strong>Astrox 88D Pro</strong>
+            <span className="muted small">4U · G5 · Head heavy · HM Graphite</span>
+            <span className="mk-why">Why: steep attacking power for rear-court smashes</span>
           </div>
-          <span className="mono">₹18,999</span>
+          <span className="mono">₹18,900</span>
         </div>
         <div className="mk-match">
           <span className="mk-thumb">S</span>
           <div className="mk-match-body">
-            <strong>Soft poly string, 1.25</strong>
-            <span className="muted small">Strung at 24 kg before pickup</span>
-            <span className="mk-why">Why: spin and control without a harsh feel</span>
+            <strong>Yonex BG80, 0.68 mm</strong>
+            <span className="muted small">Strung at 26 lbs before pickup</span>
+            <span className="mk-why">Why: sharp repulsion and crisp shuttle control</span>
           </div>
-          <span className="mono">₹1,499</span>
+          <span className="mono">₹900</span>
         </div>
         <div className="mk-till-pay">
           <span className="mk-till-btn">Deliver today</span>
@@ -724,17 +738,17 @@ function StyleVisual() {
 
 function DemoVisual() {
   const clubs = [
-    ['Riverside Racquet Club', '1.2 mi', 'Demo free today', 'lime', '3 in stock'],
-    ['Northshore Tennis Centre', '3.8 mi', 'Demo from Thu', 'warn', '1 in stock'],
-    ['Lakeview Courts', '5.1 mi', 'No demo', '', 'Order in, 2 days']
+    ['Riverside Badminton Club', '1.2 km', 'POS · Online', 'lime', '4 in stock'],
+    ['Eastgate Pickleball Arena', '3.8 km', 'Pickup today', 'lime', '2 in stock'],
+    ['Lakeview Courts', '5.1 km', 'In store only', '', '1 in stock']
   ];
   return (
     <div className="mk-demo-card" aria-hidden="true">
       <div className="mk-demo-top">
-        <span className="mk-thumb">T</span>
+        <span className="mk-thumb">P</span>
         <div>
-          <strong>Tour 100 racquet</strong>
-          <span className="muted small">Grip 2 · demo availability near you</span>
+          <strong>Ben Johns Perseus 16mm</strong>
+          <span className="muted small">7.9 oz · Raw Carbon · live venue stock</span>
         </div>
       </div>
       {clubs.map(([name, dist, demo, tone, stock]) => (
@@ -746,7 +760,7 @@ function DemoVisual() {
           <span className={'pill ' + tone}>{demo}</span>
         </div>
       ))}
-      <span className="mk-till-btn on mk-demo-btn">Book demo at Riverside</span>
+      <span className="mk-till-btn on mk-demo-btn">Reserve at Riverside</span>
     </div>
   );
 }

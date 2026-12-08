@@ -1,18 +1,14 @@
-// First-time setup for a real (non-demo) database. Safe to run again: it only fills in what is missing and never
-// overwrites anything an admin has changed.
-//   npm --prefix server run db:deploy      (create the tables)
+// First-time / idempotent setup for a real (non-demo) database.
+//   npm --prefix server run db:deploy      (apply migrations)
 //   npm --prefix server run db:bootstrap   (this)
 //
-// What it creates:
-//   - the category templates and the Armerd master catalogue clubs pick products from
-//   - the markets, with rider pay defaults; only the ones in BOOTSTRAP_MARKETS (default "IN") are switched on
-//   - the first Armerd super admin, from BOOTSTRAP_ADMIN_EMAIL / BOOTSTRAP_ADMIN_NAME. The password is
-//     BOOTSTRAP_ADMIN_PASSWORD, or a random one printed once if you don't set it. Change it after the first sign-in.
+// Syncs Level 1 Sports (Badminton, Pickleball), Level 2 CategoryTemplates & Level 3 spec schemas,
+// Armerd's Badminton & Pickleball master catalogue, markets, and initial Super Admin if requested.
 // It creates no clubs, players, orders or other demo data.
 import crypto from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../src/lib/db.js';
-import { ALL_TEMPLATES } from './templates.js';
 import { seedMasters } from './seed-masters.js';
 import { MARKETS } from './seed-platform.js';
 import { PAY } from './seed-delivery.js';
@@ -20,13 +16,8 @@ import { PAY } from './seed-delivery.js';
 export async function bootstrap(db = prisma, env = process.env) {
   const out = {};
 
-  let made = 0;
-  for (const [sport, name, attributes, variantOptions] of ALL_TEMPLATES) {
-    if (!(await db.categoryTemplate.findFirst({ where: { name } }))) { await db.categoryTemplate.create({ data: { sport, name, attributes, variantOptions } }); made++; }
-  }
-  out.templates = made;
-
   out.catalogue = await seedMasters(db);
+  out.templates = out.catalogue.templates;
 
   const on = new Set(String(env.BOOTSTRAP_MARKETS || 'IN').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean));
   let markets = 0;
@@ -53,7 +44,7 @@ export async function bootstrap(db = prisma, env = process.env) {
   return out;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   console.log(await bootstrap());
   await prisma.$disconnect();
 }

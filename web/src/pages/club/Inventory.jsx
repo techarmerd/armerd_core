@@ -2,35 +2,45 @@ import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { assetUrl } from '../../api.js';
 import { useClub } from '../../components/Layouts.jsx';
-import { useApi, Loading, ErrorBox, Pill, Empty } from '../../components/ui.jsx';
-import { money } from '../../format.js';
+import { useClubApi } from '../../clubApi.js';
+import { useApi, Loading, ErrorBox, Pill, Empty, Modal, Field, useAction, useToast } from '../../components/ui.jsx';
+import { money, SPORTS } from '../../format.js';
 
 export default function Inventory() {
   const { club, base } = useClub();
   const nav = useNavigate();
   const [params] = useSearchParams();
   const [sport, setSport] = useState('');
+  const [category, setCategory] = useState('');
   const [q, setQ] = useState('');
   const [low, setLow] = useState(params.get('low') === '1');
-  const qs = new URLSearchParams({ ...(sport && { sport }), ...(q && { q }), ...(low && { low: '1' }) }).toString();
+  const qs = new URLSearchParams({ ...(sport && { sport }), ...(category && { category }), ...(q && { q }), ...(low && { low: '1' }) }).toString();
   const { data, error } = useApi(`/clubs/${club.id}/products?${qs}`);
+  const { data: clubCats, reload: reloadCats } = useApi(`/clubs/${club.id}/categories${sport ? '?sport=' + encodeURIComponent(sport) : ''}`);
+  const [catModal, setCatModal] = useState(false);
+  const [toast, showToast] = useToast();
   const locs = club.locations;
+  const catNames = [...new Set((clubCats || []).map((c) => c.name))];
 
   return (
     <>
       <div className="page-head">
         <div><div className="sub">Stock is the sum of every movement: deliveries, sales, returns, counts and damage</div><h1>Inventory</h1></div>
-        <div className="row">{club.role === 'OWNER' && <><Link className="btn" to={base + '/inventory/import'}>Import CSV</Link><Link className="btn" to={base + '/purchasing?new=1'}>Reorder from a vendor</Link></>}<Link className="btn" to={base + '/inventory/new'}>Add product</Link><Link className="btn primary" to={base + '/inventory/catalog'}>Add from catalogue</Link></div>
+        <div className="row"><button className="btn" onClick={() => setCatModal(true)}>Categories</button>{club.role === 'OWNER' && <><Link className="btn" to={base + '/inventory/import'}>Import CSV</Link><Link className="btn" to={base + '/purchasing?new=1'}>Reorder from a vendor</Link></>}<Link className="btn" to={base + '/inventory/new'}>Add product</Link><Link className="btn primary" to={base + '/inventory/catalog'}>Add from catalogue</Link></div>
       </div>
       <div className="spread">
         <div className="chips">
-          {['', ...club.sports, 'Basketball'].filter((s, i, a) => a.indexOf(s) === i).map((s) => (
-            <button key={s || 'all'} className={'chip ' + (sport === s ? 'on' : '')} onClick={() => setSport(s)}>{s || 'All sports'}</button>
+          {['', ...(club.sports || [])].filter((s, i, a) => a.indexOf(s) === i).map((s) => (
+            <button key={s || 'all'} className={'chip ' + (sport === s ? 'on' : '')} onClick={() => { setSport(s); setCategory(''); }}>{s || 'All sports'}</button>
           ))}
         </div>
         <div className="row">
+          <select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)}>
+            <option value="">All subcategories</option>
+            {catNames.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
           <label className="check"><input type="checkbox" checked={low} onChange={(e) => setLow(e.target.checked)} />Low or out of stock</label>
-          <input className="input" style={{ width: 260 }} type="search" aria-label="Search inventory" placeholder="Name, brand, SKU or barcode" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="input" style={{ width: 240 }} type="search" aria-label="Search inventory" placeholder="Name, brand, model, SKU" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
       </div>
       <ErrorBox error={error} />
@@ -39,7 +49,7 @@ export default function Inventory() {
           {data.length === 0 && <Empty>No products match. <Link to={base + '/inventory/catalog'}>Add items from the Armerd catalogue</Link> {club.role === 'OWNER' && <>or <Link to={base + '/inventory/import'}>import your stock sheet</Link> </>}to get started.</Empty>}
           {data.length > 0 && (
             <table className="t">
-              <thead><tr><th>Product</th><th>Category</th><th className="num">Variants</th>{locs.map((l) => <th key={l.id} className="num">{l.name}</th>)}<th className="num">In open orders</th><th className="num">Price</th><th>Online</th><th>Status</th></tr></thead>
+              <thead><tr><th>Product</th><th>Category</th><th className="num">Variants</th>{locs.map((l) => <th key={l.id} className="num">{l.name}</th>)}<th className="num">In open orders</th><th className="num">Price</th><th>Channels</th><th>Status</th></tr></thead>
               <tbody>
                 {data.map((p) => {
                   const prices = p.variants.map((v) => v.priceCents);
@@ -53,7 +63,7 @@ export default function Inventory() {
                       {locs.map((l) => <td key={l.id} className="num mono">{p.variants.reduce((s, v) => s + (v.stockByLocation[l.id] || 0), 0)}{unit}</td>)}
                       <td className="num mono">{p.openOnline}</td>
                       <td className="num">{unit ? '—' : lo === hi ? money(lo) : `${money(lo)}–${money(hi)}`}</td>
-                      <td>{p.sellOnline ? <Pill tone="blue">Listed</Pill> : <Pill>In store only</Pill>}</td>
+                      <td>{p.sellPos !== false && p.sellOnline ? <Pill tone="blue">POS · Online</Pill> : p.sellPos !== false ? <Pill>POS only</Pill> : p.sellOnline ? <Pill tone="blue">Online only</Pill> : <Pill>Hidden</Pill>}</td>
                       <td>{p.status === 'OUT' ? <Pill tone="dark">Out of stock</Pill> : p.status === 'LOW' ? <Pill tone="warn">Low</Pill> : <Pill>In stock</Pill>}</td>
                     </tr>
                   );
@@ -63,6 +73,58 @@ export default function Inventory() {
           )}
         </div>
       )}
+      <CategoriesModal open={catModal} onClose={() => setCatModal(false)} onChanged={() => { reloadCats(); showToast('Categories updated'); }} />
+      {toast}
     </>
+  );
+}
+
+function CategoriesModal({ open, onClose, onChanged }) {
+  const { club } = useClub();
+  const capi = useClubApi();
+  const act = useAction();
+  const { data: allCats, reload } = useApi(open ? `/clubs/${club.id}/categories?active=all` : null);
+  const { data: templates } = useApi(open ? '/clubs/templates' : null);
+  const [f, setF] = useState({ sport: club.sports?.[0] || 'Badminton', name: '', templateId: '' });
+
+  const createCat = () => act.run(async () => {
+    await capi.post('/categories', { sport: f.sport, name: f.name, templateId: f.templateId || null });
+    setF({ ...f, name: '' });
+    await reload();
+    onChanged?.();
+  });
+  const toggle = (c) => act.run(async () => {
+    await capi.patch('/categories/' + c.id, { active: !c.active });
+    await reload();
+    onChanged?.();
+  });
+
+  const sportTpls = (templates || []).filter((t) => t.sport === f.sport);
+  return (
+    <Modal open={open} onClose={onClose} title="Venue equipment categories">
+      <div className="stack" style={{ gap: 14, minWidth: 'min(580px, 86vw)' }}>
+        <span className="muted small">Customize Level-2 subcategories for {club.name}. Add venue-specific categories or hide ones you don’t stock.</span>
+        <div className="grid g3" style={{ gap: 8, alignItems: 'end' }}>
+          <Field label="Sport"><select value={f.sport} onChange={(e) => setF({ ...f, sport: e.target.value, templateId: '' })}>{SPORTS.map((s) => <option key={s}>{s}</option>)}</select></Field>
+          <Field label="Custom category name"><input value={f.name} placeholder="e.g. Junior Kits" onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
+          <Field label="Spec fields from (optional)"><select value={f.templateId} onChange={(e) => setF({ ...f, templateId: e.target.value })}><option value="">No spec template</option>{sportTpls.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
+        </div>
+        <div className="row" style={{ justifyContent: 'flex-end' }}>
+          <button className="btn primary small" disabled={act.busy || f.name.trim().length < 2} onClick={createCat}>Add subcategory</button>
+        </div>
+        <ErrorBox error={act.error} />
+        <div className="stack" style={{ gap: 6, maxHeight: 320, overflowY: 'auto' }}>
+          {!allCats ? <Loading /> : allCats.map((c) => (
+            <div key={c.id} className="listrow" style={{ cursor: 'default', padding: '8px 10px', opacity: c.active ? 1 : 0.55 }}>
+              <span className="stack" style={{ gap: 2 }}>
+                <strong>{c.sport} · {c.name} {c.isCustom && <Pill tone="blue">Custom</Pill>}</strong>
+                <span className="muted small">{c.productCount} product{c.productCount === 1 ? '' : 's'}{c.template ? ` · specs: ${c.template.name}` : ''}</span>
+              </span>
+              <button className="btn small" disabled={act.busy} onClick={() => toggle(c)}>{c.active ? 'Hide' : 'Enable'}</button>
+            </div>
+          ))}
+        </div>
+      </div>
+    </Modal>
   );
 }

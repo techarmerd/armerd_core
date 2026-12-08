@@ -73,7 +73,7 @@ export default function Promotions() {
               <Field label="Applies to"><select value={form.scope} onChange={set('scope')}><option value="ALL">Everything</option><option value="SPORT">One sport</option><option value="CATEGORY">One category</option><option value="BRAND">One brand</option></select></Field>
               {form.scope === 'SPORT'
                 ? <Field label="Sport"><select value={form.scopeValue} onChange={set('scopeValue')}><option value="">Choose</option>{SPORTS.map((s) => <option key={s}>{s}</option>)}</select></Field>
-                : form.scope !== 'ALL' && <Field label={form.scope === 'BRAND' ? 'Brand' : 'Category'}><input value={form.scopeValue} onChange={set('scopeValue')} placeholder={form.scope === 'BRAND' ? 'Yonex' : 'Tennis racquet'} /></Field>}
+                : form.scope !== 'ALL' && <Field label={form.scope === 'BRAND' ? 'Brand' : 'Category'}><input value={form.scopeValue} onChange={set('scopeValue')} placeholder={form.scope === 'BRAND' ? 'Yonex' : 'Rackets'} /></Field>}
               <Field label="Coupon code" hint="Leave empty to apply automatically"><input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })} placeholder="WELCOME10" /></Field>
               <Field label="Minimum spend (optional)"><input inputMode="decimal" value={form.minSpend} onChange={set('minSpend')} /></Field>
               <Field label="Starts (optional)"><input type="date" value={form.startsAt} onChange={set('startsAt')} /></Field>

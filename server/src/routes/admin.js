@@ -21,6 +21,7 @@ import deliveryAdmin from './adminDelivery.js';
 import opsAdmin from './adminOps.js';
 import { commissionFor, checkList, getSlabs } from '../lib/commission.js';
 import { clubOrderRows } from '../lib/finance.js';
+import { ALLOWED_SPORTS, ensureClubCategories } from '../lib/taxonomy.js';
 
 const r = Router();
 r.use(requireAdmin);
@@ -114,20 +115,36 @@ r.get('/clubs/:id', async (req, res) => {
   if (!club) throw notFound('Club not found');
   const S = await getSettings();
   const since = new Date(Date.now() - 30 * 86400000);
-  const [gmv, fees, audits, payouts, products] = await Promise.all([
+  const [gmv, fees, audits, payouts, products, ordersTotal, payoutsTotal, disputesTotal, poTotal] = await Promise.all([
     prisma.order.aggregate({ where: { clubId: club.id, createdAt: { gte: since }, status: { not: 'CANCELLED' } }, _sum: { totalCents: true }, _count: { _all: true } }),
     prisma.order.aggregate({ where: { clubId: club.id, createdAt: { gte: since } }, _sum: { feeCents: true } }),
     prisma.auditLog.findMany({ where: { clubId: club.id }, orderBy: { createdAt: 'desc' }, take: 30, include: { actor: { select: { name: true } } } }),
     prisma.payout.findMany({ where: { clubId: club.id }, orderBy: { periodEnd: 'desc' }, take: 6 }),
-    prisma.product.count({ where: { clubId: club.id, archived: false } })
+    prisma.product.count({ where: { clubId: club.id, archived: false } }),
+    prisma.order.count({ where: { clubId: club.id } }),
+    prisma.payout.count({ where: { clubId: club.id } }),
+    prisma.dispute.count({ where: { clubId: club.id } }),
+    prisma.purchaseOrder.count({ where: { clubId: club.id } })
   ]);
-  res.json({ ...club, commission: await commissionFor(club), products, payouts, checklist: await onboardingChecklist(club.id), gmv30Cents: gmv._sum.totalCents || 0, orders30: gmv._count._all, fees30Cents: fees._sum.feeCents || 0, audits });
+  res.json({
+    ...club,
+    commission: await commissionFor(club),
+    products,
+    payouts,
+    canDelete: ordersTotal + payoutsTotal + disputesTotal + poTotal === 0,
+    historyCounts: { orders: ordersTotal, payouts: payoutsTotal, disputes: disputesTotal, purchaseOrders: poTotal },
+    checklist: await onboardingChecklist(club.id),
+    gmv30Cents: gmv._sum.totalCents || 0,
+    orders30: gmv._count._all,
+    fees30Cents: fees._sum.feeCents || 0,
+    audits
+  });
 });
 
 // Create a club for someone (a sales-assisted onboarding): the club, its first location and an owner login.
 const createClubSchema = z.object({
   name: z.string().trim().min(2), city: z.string().trim().min(2), country: z.string().length(2), postcode: z.string().trim().min(2),
-  sports: z.array(z.string()).min(1), ownerName: z.string().trim().min(2), ownerEmail: z.string().trim().toLowerCase().email(),
+  sports: z.array(z.enum(ALLOWED_SPORTS)).min(1), ownerName: z.string().trim().min(2), ownerEmail: z.string().trim().toLowerCase().email(),
   status: z.enum(['LIVE', 'ONBOARDING']).default('ONBOARDING')
 });
 r.post('/clubs', needs('clubs'), async (req, res) => {
@@ -150,15 +167,16 @@ r.post('/clubs', needs('clubs'), async (req, res) => {
     } });
     await tx.location.create({ data: { clubId: c.id, name: 'Pro shop', isDefault: true } });
     await tx.clubStaff.create({ data: { clubId: c.id, userId: owner.id, role: 'OWNER' } });
+    await ensureClubCategories(tx, c.id, b.sports);
     return c;
-  });
+  }, { timeout: 15000 });
   await audit(req, { clubId: club.id, action: 'admin.club_created', target: club.name, data: { owner: b.ownerEmail } });
   res.status(201).json({ club, tempPassword: temp, located: !!geo });
 });
 
 const editClubSchema = z.object({
   name: z.string().trim().min(2).optional(), city: z.string().trim().min(2).optional(), country: z.string().length(2).optional(), postcode: z.string().trim().min(2).optional(),
-  sports: z.array(z.string()).min(1).optional(), deliveryRadiusMi: z.number().min(0.5).max(40).optional(), taxRateBps: z.number().int().min(0).max(5000).optional(),
+  sports: z.array(z.enum(ALLOWED_SPORTS)).min(1).optional(), deliveryRadiusMi: z.number().min(0.5).max(40).optional(), taxRateBps: z.number().int().min(0).max(5000).optional(),
   currency: z.string().length(3).optional(), shipFeeCents: z.number().int().min(0).optional(), returnWindowDays: z.number().int().min(0).max(120).optional(),
   lat: z.number().min(-90).max(90).optional(), lng: z.number().min(-180).max(180).optional(),
   addressLine: z.string().trim().max(160).nullable().optional(), phone: z.string().trim().max(30).nullable().optional(), hours: z.string().trim().max(400).nullable().optional()
@@ -176,6 +194,7 @@ r.patch('/clubs/:id', needs('clubs'), async (req, res) => {
     data.lat = geo.lat; data.lng = geo.lng;
   }
   const updated = await prisma.club.update({ where: { id: club.id }, data });
+  if (b.sports) await ensureClubCategories(prisma, club.id, updated.sports);
   const changed = Object.keys(b).filter((k) => JSON.stringify(b[k]) !== JSON.stringify(club[k]));
   await audit(req, { clubId: club.id, action: 'admin.club_edited', target: changed.join(', '), data: Object.fromEntries(changed.map((k) => [k, { from: club[k], to: b[k] }])) });
   res.json(updated);
@@ -246,6 +265,91 @@ r.post('/clubs/:id/owner', needs('clubs'), async (req, res) => {
   });
   await audit(req, { clubId: club.id, action: 'admin.owner_changed', target: b.email });
   res.json({ ok: true, tempPassword: temp });
+});
+
+r.delete('/clubs/:id', needs('clubs'), async (req, res) => {
+  needReason(req);
+  const club = await prisma.club.findUnique({ where: { id: req.params.id } });
+  if (!club) throw notFound('Club not found');
+  const [orders, payouts, disputes, purchaseOrders] = await Promise.all([
+    prisma.order.count({ where: { clubId: club.id } }),
+    prisma.payout.count({ where: { clubId: club.id } }),
+    prisma.dispute.count({ where: { clubId: club.id } }),
+    prisma.purchaseOrder.count({ where: { clubId: club.id } })
+  ]);
+  if (orders + payouts + disputes + purchaseOrders > 0) {
+    throw badRequest('This club already has orders, purchase orders, disputes, or payouts and cannot be deleted. Pause the store instead.');
+  }
+
+  const deletedOrphanUsers = await prisma.$transaction(async (tx) => {
+    const staffRows = await tx.clubStaff.findMany({ where: { clubId: club.id }, select: { userId: true } });
+    const staffUserIds = [...new Set(staffRows.map((s) => s.userId))];
+
+    // Tier 1: leaf children referencing membership, variant, product, location, or club
+    await Promise.all([
+      tx.accountEntry.deleteMany({ where: { membership: { clubId: club.id } } }),
+      tx.damageLog.deleteMany({ where: { clubId: club.id } }),
+      tx.stockMovement.deleteMany({ where: { clubId: club.id } }),
+      tx.stringJob.deleteMany({ where: { clubId: club.id } }),
+      tx.productImage.deleteMany({ where: { clubId: club.id } }),
+      tx.delivery.deleteMany({ where: { clubId: club.id } }),
+      tx.closedDay.deleteMany({ where: { clubId: club.id } }),
+      tx.clubAlert.deleteMany({ where: { clubId: club.id } }),
+      tx.promotion.deleteMany({ where: { clubId: club.id } }),
+      tx.cashUp.deleteMany({ where: { clubId: club.id } }),
+      tx.catalogRequest.deleteMany({ where: { clubId: club.id } })
+    ]);
+    // Tier 2: intermediate parents
+    await Promise.all([
+      tx.statement.deleteMany({ where: { clubId: club.id } }),
+      tx.variant.deleteMany({ where: { clubId: club.id } }),
+      tx.vendor.deleteMany({ where: { clubId: club.id } })
+    ]);
+    // Tier 3: direct Club dependencies
+    await Promise.all([
+      tx.membership.deleteMany({ where: { clubId: club.id } }),
+      tx.product.deleteMany({ where: { clubId: club.id } }),
+      tx.clubCategory.deleteMany({ where: { clubId: club.id } }),
+      tx.location.deleteMany({ where: { clubId: club.id } }),
+      tx.clubStaff.deleteMany({ where: { clubId: club.id } })
+    ]);
+    // Tier 4: the Club itself
+    await tx.club.delete({ where: { id: club.id } });
+
+    const orphanEmails = [];
+    if (staffUserIds.length) {
+      const users = await tx.user.findMany({
+        where: { id: { in: staffUserIds }, isAdmin: false },
+        select: {
+          id: true,
+          email: true,
+          rider: { select: { id: true } },
+          _count: {
+            select: { addresses: true, notifications: true, staff: true, memberships: true, orders: true }
+          }
+        }
+      });
+      for (const u of users) {
+        const externalRefs =
+          (u.rider ? 1 : 0) +
+          u._count.addresses +
+          u._count.notifications +
+          u._count.staff +
+          u._count.memberships +
+          u._count.orders +
+          (await tx.auditLog.count({ where: { actorId: u.id, OR: [{ clubId: null }, { clubId: { not: club.id } }] } }));
+        if (externalRefs === 0) {
+          await tx.auditLog.updateMany({ where: { actorId: u.id, clubId: club.id }, data: { actorId: null } });
+          await tx.user.delete({ where: { id: u.id } });
+          orphanEmails.push(u.email);
+        }
+      }
+    }
+    return orphanEmails;
+  }, { timeout: 30000 });
+
+  await audit(req, { action: 'admin.club_deleted', target: club.name, data: { deletedClubId: club.id, slug: club.slug, deletedOrphanUsers } });
+  res.json({ ok: true, deletedClubId: club.id, deletedOrphanUsers });
 });
 
 // ================= Orders =================

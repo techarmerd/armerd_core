@@ -39,6 +39,7 @@ export async function createOrder(tx, opts) {
     const v = byId[l.variantId];
     if (!v || v.product.archived) throw badRequest('An item in the cart is no longer sold');
     if (channel === 'ONLINE' && !v.product.sellOnline && !v.isService) throw badRequest(v.product.name + ' is only sold in store');
+    if (channel === 'POS' && !v.product.sellPos && !v.isService) throw badRequest(v.product.name + ' is only sold online');
     if (!Number.isInteger(l.qty) || l.qty < 1) throw badRequest('Quantities must be whole numbers');
     if (!v.isService) need[v.id] = (need[v.id] || 0) + l.qty;
     const optText = Object.values(v.options || {}).join(' ');

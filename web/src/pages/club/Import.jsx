@@ -19,14 +19,14 @@ const FIELDS = [
   ['qty', 'Quantity on hand', false, ['qty', 'quantity', 'stock', 'on hand', 'onhand', 'count']]
 ];
 
-const TEMPLATE = 'name,brand,sport,category,sku,barcode,size,grip,price,cost,qty\nAstrox 88D Pro,Yonex,Badminton,Badminton racquet,YX-AX88D-4U-G5,,4U,G5,239.00,140.00,3\n';
+const TEMPLATE = 'name,brand,sport,category,sku,barcode,weight,gripSize,price,cost,qty\nAstrox 88D Pro,Yonex,Badminton,Rackets,YX-AX88D-4U-G5,,4U,G5,18900,11500,3\n';
 
 export default function Import() {
   const { club, base, reloadClub } = useClub();
   const capi = useClubApi();
   const [file, setFile] = useState(null);
   const [map, setMap] = useState({});
-  const [opt, setOpt] = useState({ option1Name: 'size', option2Name: 'grip', defaultSport: club.sports[0] || 'Tennis', defaultCategory: 'Accessories' });
+  const [opt, setOpt] = useState({ option1Name: 'weight', option2Name: 'gripSize', defaultSport: club.sports[0] || 'Badminton', defaultCategory: 'Accessories' });
   const [result, setResult] = useState(null);
   const act = useAction();
 
@@ -91,7 +91,7 @@ export default function Import() {
             ))}
             <label className="field">Option 1 is called<input value={opt.option1Name} onChange={(e) => setOpt({ ...opt, option1Name: e.target.value.toLowerCase() })} /></label>
             <label className="field">Option 2 is called<input value={opt.option2Name} onChange={(e) => setOpt({ ...opt, option2Name: e.target.value.toLowerCase() })} /></label>
-            <label className="field">Default sport<select value={opt.defaultSport} onChange={(e) => setOpt({ ...opt, defaultSport: e.target.value })}>{[...SPORTS, 'Multi'].map((s) => <option key={s}>{s}</option>)}</select></label>
+            <label className="field">Default sport<select value={opt.defaultSport} onChange={(e) => setOpt({ ...opt, defaultSport: e.target.value })}>{SPORTS.map((s) => <option key={s}>{s}</option>)}</select></label>
           </div>
           <h2>3. Check the first rows</h2>
           <div className="table-wrap">

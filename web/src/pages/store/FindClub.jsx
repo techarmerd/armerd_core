@@ -17,9 +17,11 @@ const SORTS = [
 const PAGE = 24;
 
 const GUIDES = [
-  { sport: 'Tennis', kind: 'tennis', tag: 'Racquets', title: 'How to choose your first racquet', text: 'Head size, weight and balance: what matters when you’re starting out, and what to ignore.', cta: 'Shop beginner racquets', to: '/store?level=Beginner&category=Tennis%20racquet' },
-  { sport: 'Badminton', kind: 'shuttle', tag: 'Stringing', title: 'String tension, explained', text: 'Lower tension for power and comfort, higher for control. Add stringing to any racquet at checkout.', cta: 'Shop badminton', to: '/store?sport=Badminton' },
-  { sport: 'Pickleball', kind: 'shoe', tag: 'Footwear', title: 'Court shoes vs running shoes', text: 'Side-to-side support and grip are what keep ankles safe on court. Here’s what to look for.', cta: 'Shop court shoes', to: '/store?category=Court%20shoes' }
+  { sport: 'Badminton', kind: 'badminton', tag: 'Rackets & Stringing', title: 'Weight, balance, shaft flex & tension', text: '3U vs 4U, head-heavy vs head-light, and picking string tension from 22 to 29 lbs.', cta: 'Shop badminton', to: '/store?sport=Badminton' },
+  { sport: 'Pickleball', kind: 'paddle', tag: 'Paddles', title: 'Core thickness and face texture guide', text: '16mm polymer control vs 14mm power, and raw T700 carbon fiber vs fiberglass faces.', cta: 'Shop pickleball', to: '/store?sport=Pickleball' },
+  { sport: 'Padel', kind: 'padel', tag: 'Rackets', title: 'Round vs teardrop vs diamond shapes', text: 'EVA core hardness, carbon weaves, and turf shoes suited for cage and glass courts.', cta: 'Shop padel', to: '/store?sport=Padel' },
+  { sport: 'Basketball', kind: 'basketball', tag: 'Game Balls & Shoes', title: 'Indoor leather vs outdoor composite', text: 'Official Size 5/6/7 game balls, high/low-top court shoes, and protective sleeves.', cta: 'Shop basketball', to: '/store?sport=Basketball' },
+  { sport: 'Table Tennis', kind: 'ttbat', tag: 'Blades & Rubbers', title: 'Plies, handles and ITTF rubbers', text: 'Match offensive ALC blades, 2.1mm inverted rubbers, and 3-star 40+ ABS balls.', cta: 'Shop table tennis', to: '/store?sport=Table%20Tennis' }
 ];
 
 // A titled strip of four products for the landing page; each strip is its own small query.
@@ -100,7 +102,7 @@ export default function Shop() {
               <div className="cat-row">
                 {data.categories.map((c) => (
                   <button key={c} className="cat-bubble" onClick={() => set({ category: c })}>
-                    <span className="cat-img" data-sport={SPORTS.find((x) => c.toLowerCase().includes(x.toLowerCase())) || 'Tennis'}><Gear product={{ category: c, sport: c }} /></span>
+                    <span className="cat-img" data-sport={SPORTS.find((x) => c.toLowerCase().includes(x.toLowerCase())) || 'Badminton'}><Gear product={{ category: c, sport: c }} /></span>
                     <span>{c}</span>
                   </button>
                 ))}

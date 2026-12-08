@@ -36,7 +36,7 @@ export default function Catalog() {
         <div className="row"><button className="btn" onClick={() => setAsking(true)}>Can’t find it? Ask Armerd to add it</button><Link className="btn" to={base + '/inventory/new'}>Add it yourself</Link><Link className="btn" to={base + '/inventory'}>Back to inventory</Link></div>
       </div>
 
-      <input className="input" style={{ minHeight: 50, fontSize: 16 }} type="search" autoFocus aria-label="Search the catalogue" placeholder="Search by brand or product, e.g. “yonex astrox”, “gel resolution”, “kookaburra bat”" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input className="input" style={{ minHeight: 50, fontSize: 16 }} type="search" autoFocus aria-label="Search the catalogue" placeholder="Search by brand or product, e.g. “yonex astrox”, “joola perseus”, “mavis 350”" value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="spread" style={{ flexWrap: 'wrap', gap: 10 }}>
         <div className="chips">
           <button className={'chip ' + (sport === '' ? 'on' : '')} onClick={() => { setSport(''); setCategory(''); setLimit(PAGE); }}>All sports</button>
@@ -97,13 +97,15 @@ export default function Catalog() {
 
 // Price + stock for each variant. A size only goes into your shop if you enter a quantity for it.
 function AddModal({ item, onClose, onAdded }) {
+  const { club } = useClub();
   const api = useClubApi();
   const act = useAction();
   const [rows, setRows] = useState([]);
   const [cost, setCost] = useState('');
+  const [pos, setPos] = useState(true);
   const [online, setOnline] = useState(true);
   useEffect(() => {
-    if (item) { setRows(item.variants.map((v) => ({ price: (item.suggestedCents / 100).toFixed(2), qty: '', options: v.options }))); setCost(''); setOnline(true); act.setError(null); }
+    if (item) { setRows(item.variants.map((v) => ({ price: (item.suggestedCents / 100).toFixed(2), qty: '', options: v.options }))); setCost(''); setPos(true); setOnline(true); act.setError(null); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item]);
   if (!item) return <Modal open={false} onClose={onClose} title="" />;
@@ -113,17 +115,20 @@ function AddModal({ item, onClose, onAdded }) {
   const setAllPrices = (v) => setRows((rs) => rs.map((r) => ({ ...r, price: v })));
   const submit = () => act.run(async () => {
     const res = await api.post(`/catalog/${item.id}/add`, {
+      sellPos: pos,
       sellOnline: online,
       variants: chosen.map((r) => ({ index: r.index, priceCents: toCents(r.price), qty: Math.floor(Number(r.qty)), ...(cost !== '' && { costCents: toCents(cost) }) }))
     });
     onAdded(`${item.brand} ${item.name}`, res);
   });
   const label = (o) => Object.values(o || {}).join(' · ') || 'Standard';
+  const specs = Object.entries(item.attributes || {}).filter(([, v]) => v);
 
   return (
     <Modal open onClose={onClose} title={`${item.brand} ${item.name}`}>
       <div className="stack" style={{ gap: 14, minWidth: 'min(520px, 80vw)' }}>
         <span className="muted small">{item.sport} · {item.category}{item.level ? ` · ${item.level}` : ''}. Enter how many you have of each option. Options you leave empty aren’t added.</span>
+        {specs.length > 0 && <div className="chips">{specs.map(([k, v]) => <Pill key={k}>{k.replace(/([A-Z])/g, ' $1')}: {v}</Pill>)}</div>}
         <div className="table-wrap">
           <table className="t">
             <thead><tr><th>Option</th><th className="num">Your price ({currencySymbol(club.currency)})</th><th className="num">In stock</th></tr></thead>
@@ -142,7 +147,10 @@ function AddModal({ item, onClose, onAdded }) {
           {rows.length > 1 && <label className="small">Same price for all ({currencySymbol(club.currency)}) <input className="input" style={{ width: 90, marginLeft: 6 }} inputMode="decimal" placeholder={rows[0]?.price} onChange={(e) => setAllPrices(e.target.value)} /></label>}
           <label className="small">Your cost each, optional ({currencySymbol(club.currency)}) <input className="input" style={{ width: 90, marginLeft: 6 }} inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} /></label>
         </div>
-        <label className="check"><input type="checkbox" checked={online} onChange={(e) => setOnline(e.target.checked)} />Sell online to players near the club (pickup and same-day delivery)</label>
+        <div className="stack" style={{ gap: 6 }}>
+          <label className="check"><input type="checkbox" checked={pos} onChange={(e) => setPos(e.target.checked)} />Sell in store (Point of Sale)</label>
+          <label className="check"><input type="checkbox" checked={online} onChange={(e) => setOnline(e.target.checked)} />Sell online to players near the club (pickup and same-day delivery)</label>
+        </div>
         <ErrorBox error={act.error} />
         <div className="row" style={{ justifyContent: 'flex-end' }}>
           <button className="btn" onClick={onClose}>Cancel</button>
@@ -161,7 +169,7 @@ function RequestModal({ open, defaultQuery, onClose, onDone }) {
   const { club } = useClub();
   const act = useAction();
   const [f, setF] = useState({ brand: '', name: '', sport: '', category: '', notes: '' });
-  useEffect(() => { if (open) { setF({ brand: '', name: defaultQuery || '', sport: club.sports[0] || 'Tennis', category: '', notes: '' }); act.setError(null); } /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [open]);
+  useEffect(() => { if (open) { setF({ brand: '', name: defaultQuery || '', sport: club.sports[0] || 'Badminton', category: '', notes: '' }); act.setError(null); } /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [open]);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   return (
     <Modal open={open} onClose={onClose} title="Ask Armerd to add an item">
@@ -171,7 +179,7 @@ function RequestModal({ open, defaultQuery, onClose, onDone }) {
           <Field label="Brand"><input value={f.brand} onChange={set('brand')} /></Field>
           <Field label="Product name"><input value={f.name} onChange={set('name')} /></Field>
           <Field label="Sport"><select value={f.sport} onChange={set('sport')}>{SPORTS.map((s) => <option key={s}>{s}</option>)}</select></Field>
-          <Field label="Category" hint="e.g. Tennis racquet, Court shoes"><input value={f.category} onChange={set('category')} /></Field>
+          <Field label="Category" hint="e.g. Rackets, Paddles, Shuttlecocks, Shoes"><input value={f.category} onChange={set('category')} /></Field>
         </div>
         <Field label="Anything else? (optional)"><input value={f.notes} onChange={set('notes')} placeholder="Sizes, colours, a link…" /></Field>
         <ErrorBox error={act.error} />

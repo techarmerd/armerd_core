@@ -216,6 +216,7 @@ model Club {
   staff            ClubStaff[]
   members          Membership[]
   products         Product[]
+  categories       ClubCategory[]
   variants         Variant[]
   movements        StockMovement[]
   orders           Order[]
@@ -310,15 +311,59 @@ model Statement {
   @@schema("club")
 }
 
-model CategoryTemplate {
-  id             String    @id @default(cuid())
-  sport          String
-  name           String
-  attributes     Json // [{ key, label, options? }]
-  variantOptions Json // ["weight","grip"]
-  products       Product[]
+model Sport {
+  id           String             @id @default(cuid())
+  slug         String             @unique
+  name         String             @unique
+  active       Boolean            @default(true)
+  sortOrder    Int                @default(0)
+  createdAt    DateTime           @default(now())
+  categories   CategoryTemplate[]
+  catalogItems CatalogItem[]
 
   @@schema("admin")
+}
+
+model CategoryTemplate {
+  id                    String         @id @default(cuid())
+  sportId               String?
+  sportRef              Sport?         @relation(fields: [sportId], references: [id])
+  sport                 String
+  slug                  String
+  name                  String
+  sortOrder             Int            @default(0)
+  active                Boolean        @default(true)
+  allowStringingDefault Boolean        @default(false)
+  attributes            Json // Level 3 specification schema: [{ key, label, options?, placeholder? }]
+  variantOptions        Json // Level 4 variant axes: ["weight", "gripSize", "colour"]
+  products              Product[]
+  catalogItems          CatalogItem[]
+  clubCategories        ClubCategory[]
+
+  @@unique([sport, slug])
+  @@unique([sport, name])
+  @@schema("admin")
+}
+
+model ClubCategory {
+  id         String            @id @default(cuid())
+  clubId     String
+  club       Club              @relation(fields: [clubId], references: [id])
+  sport      String
+  slug       String
+  name       String
+  templateId String?
+  template   CategoryTemplate? @relation(fields: [templateId], references: [id])
+  isCustom   Boolean           @default(false)
+  sortOrder  Int               @default(0)
+  active     Boolean           @default(true)
+  createdAt  DateTime          @default(now())
+  products   Product[]
+
+  @@unique([clubId, sport, slug])
+  @@unique([clubId, sport, name])
+  @@index([clubId, active])
+  @@schema("club")
 }
 
 model Product {
@@ -327,12 +372,18 @@ model Product {
   club           Club              @relation(fields: [clubId], references: [id])
   templateId     String?
   template       CategoryTemplate? @relation(fields: [templateId], references: [id])
+  clubCategoryId String?
+  clubCategory   ClubCategory?     @relation(fields: [clubCategoryId], references: [id])
+  catalogItemId  String?
+  catalogItem    CatalogItem?      @relation(fields: [catalogItemId], references: [id])
   name           String
   brand          String?
+  model          String?
   sport          String
   category       String
   description    String?
   attributes     Json              @default("{}")
+  sellPos        Boolean           @default(true)
   sellOnline     Boolean           @default(true)
   allowStringing Boolean           @default(false)
   archived       Boolean           @default(false)
@@ -341,6 +392,8 @@ model Product {
   images         ProductImage[]
 
   @@index([clubId, archived])
+  @@index([clubId, sport, category])
+  @@index([catalogItemId])
   @@schema("club")
 }
 
@@ -630,22 +683,29 @@ model AuditLog {
 // with their own price and stock instead of typing every product in; adding creates a normal
 // Product + Variants + opening stock movement, which is live to players as soon as stock exists.
 model CatalogItem {
-  id             String   @id @default(cuid())
-  key            String   @unique // brand|name, lowercased
+  id             String            @id @default(cuid())
+  key            String            @unique // sport|brand|name, lowercased
+  sportId        String?
+  sportRef       Sport?            @relation(fields: [sportId], references: [id])
+  templateId     String?
+  template       CategoryTemplate? @relation(fields: [templateId], references: [id])
   sport          String
   category       String
   brand          String
   name           String
+  model          String?
   level          String?
   description    String?
   suggestedCents Int      // suggested retail price
-  variants       Json     @default("[]") // [{ options: { size: "US 9" } }]
+  variants       Json     @default("[]") // [{ options: { weight: "4U", gripSize: "G5", colour: "Black" } }]
   attributes     Json     @default("{}")
   allowStringing Boolean  @default(false)
   active         Boolean  @default(true) // retired items stay on existing shelves but can't be added
   createdAt      DateTime @default(now())
+  products       Product[]
 
   @@index([sport, category])
+  @@index([sportId, templateId])
   @@schema("admin")
 }
 
