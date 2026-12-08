@@ -172,11 +172,11 @@ export function AdminLayout() {
   );
 }
 
-const NAV_SPORTS = ['Badminton', 'Pickleball'];
+const NAV_SPORTS = ['Badminton', 'Pickleball', 'Padel', 'Basketball', 'Table Tennis'];
 
-const FOOT_SPORTS = ['Badminton', 'Pickleball'];
-const FOOT_CATS = ['Rackets', 'Shuttlecocks', 'Paddles', 'Pickleballs', 'Shoes', 'Grips', 'Strings', 'Bags', 'Nets', 'Apparel', 'Accessories'];
-const FOOT_BRANDS = ['Yonex', 'Li-Ning', 'Victor', 'Joola', 'Selkirk', 'CRBN', 'Franklin', 'Babolat', 'Asics', 'Paddletek'];
+const FOOT_SPORTS = ['Badminton', 'Pickleball', 'Padel', 'Basketball', 'Table Tennis'];
+const FOOT_CATS = ['Rackets', 'Shuttlecocks', 'Paddles', 'Pickleballs', 'Padel balls', 'Basketballs', 'Bats & Blades', 'Rubbers', 'Shoes', 'Grips', 'Bags'];
+const FOOT_BRANDS = ['Yonex', 'Li-Ning', 'Joola', 'Selkirk', 'Bullpadel', 'Nox', 'Nike', 'Spalding', 'Butterfly', 'Stiga'];
 
 export function StoreLayout() {
   const { user, logout } = useAuth();
@@ -238,7 +238,7 @@ export function StoreLayout() {
         <div className="store-foot-inner">
           <div className="stack foot-about" style={{ gap: 10 }}>
             <Link to="/store" className="brand"><Mark className="mark" />armerd</Link>
-            <span className="small">Your club’s pro shop, online. Real stock from real clubs for badminton and pickleball, near you.</span>
+            <span className="small">Your club’s pro shop, online. Real stock from real clubs across badminton, pickleball, padel, basketball and table tennis.</span>
             <Link to="/clubs" className="foot-cta">Find a club near you →</Link>
           </div>
           <div className="stack" style={{ gap: 7 }}><strong>Shop by sport</strong>{FOOT_SPORTS.map((s) => <Link key={s} to={'/store?sport=' + encodeURIComponent(s)}>{s}</Link>)}</div>

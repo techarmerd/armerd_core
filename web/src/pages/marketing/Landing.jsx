@@ -25,6 +25,21 @@ const PICKS = {
     new: [['Paddle', 'Wide body, 7.8 oz, 13mm polymer core', 'A forgiving face and easy control'], ['Pickleballs', '40-hole outdoor or 26-hole indoor balls', 'The right bounce where you play'], ['Shoes', 'Court shoes, not runners', 'Lateral support for side-to-side moves']],
     mid: [['Paddle', 'Graphite or carbon fiber face, 14–16mm polymer core', 'More spin and a softer dink'], ['Grips', 'Tacky or hex overgrip', 'Comfort over long sessions'], ['Pickleballs', 'USAP-approved tournament balls', 'Consistent play in league games']],
     pro: [['Paddle', 'Raw T700 carbon fiber, 16mm polymer honeycomb core', 'Maximum dwell time, spin and control'], ['Tuning', 'Protective edge tape & tungsten weight strips', 'A larger sweet spot, tuned to you'], ['Shoes', 'Low-profile court shoes', 'Fast first steps at the kitchen line']]
+  },
+  Padel: {
+    new: [['Racket', 'Round shape, soft EVA core, low balance', 'A large sweet spot for control and arm comfort'], ['Shoes', 'Padel shoes with herringbone/clay sole', 'Grip on sand-filled artificial turf'], ['Padel balls', 'Pressurized tournament balls', 'Consistent bounce as you rally']],
+    mid: [['Racket', 'Teardrop shape, medium EVA or HR3 core', 'Balanced power and net control'], ['Grips', 'Sweat-absorbent overgrip or Hesacore', 'Secure hold during quick volleys'], ['Shoes', 'Mondo turf outsole with lateral chassis', 'Support for rapid pivots']],
+    pro: [['Racket', 'Diamond shape, 12K/18K carbon face, rough 3D spin surface', 'Explosive smash power and slice bite'], ['Bags', 'Thermal compartment paletero bag', 'Protects carbon frames from heat'], ['Accessories', 'Frame protector tape & ball pressurizer', 'Preserve edge integrity and ball bounce']]
+  },
+  Basketball: {
+    new: [['Basketballs', 'All-surface composite or rubber ball (Size 5/6/7)', 'Durable grip for outdoor and indoor play'], ['Shoes', 'Mid-top court shoes with cushioned EVA', 'Ankle stability for developing footwork'], ['Accessories', 'Crew socks & dual-action pump', 'Court-ready essentials']],
+    mid: [['Basketballs', 'Microfiber composite leather with deep channels', 'Consistent release on wood and concrete'], ['Protective gear', 'Compression knee sleeve or ankle brace', 'Confidence through contact'], ['Bags', 'Ball compartment backpack', 'Carry ball and shoes cleanly']],
+    pro: [['Basketballs', 'Official FIBA / indoor composite game ball', 'Soft leather tackiness out of the box'], ['Shoes', 'Air Zoom or Nitrogen-infused low-tops', 'Explosive first step and court feel'], ['Protective gear', 'Hex pad sleeves & lace-up brace', 'Pro-grade impact support']]
+  },
+  'Table Tennis': {
+    new: [['Bats & Blades', 'Pre-assembled 5-ply all-round control bat', 'Forgiving dwell time for stroke consistency'], ['Balls', '40+ ABS 2-Star or 3-Star training pack', 'Consistent true bounce'], ['Bags & Cases', 'Single padded bat wallet', 'Protects rubbers from dust']],
+    mid: [['Bats & Blades', '7-ply or offensive all-wood blade (Flared)', 'Crisper loop speed without losing feel'], ['Rubbers', '2.0 mm medium-sponge inverted rubber', 'Higher spin potential on topspins'], ['Grips & Glue', 'VOC-free water glue & rubber film', 'Easy sheet maintenance']],
+    pro: [['Bats & Blades', '5+2 Arylate-Carbon blade (Timo Boll ALC / Viscaria)', 'Precision power with sharp feedback'], ['Rubbers', 'Tenergy / Dignics 2.1 mm max sponge', 'Maximum spin and counter-loop power'], ['Shoes', 'Low-profile gum rubber shoes', 'Lightning lateral recovery']]
   }
 };
 const SPORTS = Object.keys(PICKS);
@@ -171,7 +186,7 @@ export default function Landing() {
           <SportIcon sport="Badminton" className="mk-hero-icon" />
           <div className="mk-wrap mk-hero-inner">
             <div className="mk-hero-copy">
-              <p className="mk-eyebrow">Badminton · Pickleball</p>
+              <p className="mk-eyebrow">Badminton · Pickleball · Padel · Basketball · Table Tennis</p>
               <h1>Gear that fits <span className="mk-accent-text">how you play.</span></h1>
               <p className="mk-lede">
                 Armerd matches racquets, strings and shoes to your level and playing style, from the
@@ -427,6 +442,15 @@ function SportIcon({ sport, className = '' }) {
           ))}
         </svg>
       );
+    case 'Table Tennis':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <circle cx="18" cy="18" r="14" fill="var(--accent)" stroke="currentColor" strokeWidth="2.6" />
+          <line x1="7" y1="26" x2="29" y2="26" stroke="currentColor" strokeWidth="2" />
+          <line x1="18" y1="32" x2="18" y2="45" stroke="currentColor" strokeWidth="5" strokeLinecap="round" />
+          <circle cx="38" cy="14" r="6" fill="#fff" stroke="currentColor" strokeWidth="2.2" />
+        </svg>
+      );
     case 'Basketball':
     default:
       return (
@@ -499,7 +523,7 @@ function CategoryGrid() {
   );
 }
 
-const BRANDS = ['Yonex', 'Li-Ning', 'Victor', 'Joola', 'Selkirk', 'CRBN', 'Franklin', 'Asics', 'Babolat', 'Paddletek', 'Mizuno', 'Skechers'];
+const BRANDS = ['Yonex', 'Li-Ning', 'Joola', 'Selkirk', 'Bullpadel', 'Nox', 'Spalding', 'Wilson', 'Nike', 'Butterfly', 'Stiga', 'Asics'];
 
 function BrandsRow() {
   return (
@@ -557,7 +581,7 @@ function LevelPicker() {
   );
 }
 
-const SHOWCASE_SPORTS = ['Badminton', 'Pickleball'];
+const SHOWCASE_SPORTS = ['Badminton', 'Pickleball', 'Padel', 'Basketball', 'Table Tennis'];
 const LEVEL_FILTERS = [['', 'Any level'], ['Beginner', 'Beginner'], ['Intermediate', 'Intermediate'], ['Advanced', 'Advanced'], ['Pro', 'Pro']];
 
 function Showcase() {
@@ -600,7 +624,7 @@ function Showcase() {
         <div key={sport + '|' + level} className="mk-gear-grid mk-fade-swap">
           {items.map((p) => (
             <Link key={p.id} to={`/store/${p.club.slug}/p/${p.id}`} className="mk-gear-card">
-              <div className={'mk-gear-img mk-sport-' + p.sport.toLowerCase()}>
+              <div className={'mk-gear-img mk-sport-' + p.sport.toLowerCase().replace(/\s+/g, '-')}>
                 <SportIcon sport={p.sport} className="mk-gear-icon" />
                 {p.level && <span className={'mk-level-pill' + (p.level === 'All levels' ? ' all' : '')}>{p.level}</span>}
               </div>

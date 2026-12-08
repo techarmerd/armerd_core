@@ -17,9 +17,11 @@ const SORTS = [
 const PAGE = 24;
 
 const GUIDES = [
-  { sport: 'Badminton', kind: 'badminton', tag: 'Rackets', title: 'Choosing weight, balance and shaft flex', text: '3U vs 4U, head-heavy vs head-light, and flexible vs stiff shafts explained for every level.', cta: 'Shop badminton rackets', to: '/store?sport=Badminton&category=Rackets' },
-  { sport: 'Badminton', kind: 'shuttle', tag: 'Stringing', title: 'String tension, explained', text: 'Lower tension for repulsion and comfort, higher for pinpoint control. Add stringing at checkout.', cta: 'Shop badminton strings', to: '/store?sport=Badminton&category=Strings' },
-  { sport: 'Pickleball', kind: 'paddle', tag: 'Paddles', title: 'Core thickness and face texture guide', text: '16mm polymer control vs 14mm power, and raw T700 carbon fiber vs fiberglass faces.', cta: 'Shop pickleball paddles', to: '/store?sport=Pickleball&category=Paddles' }
+  { sport: 'Badminton', kind: 'badminton', tag: 'Rackets & Stringing', title: 'Weight, balance, shaft flex & tension', text: '3U vs 4U, head-heavy vs head-light, and picking string tension from 22 to 29 lbs.', cta: 'Shop badminton', to: '/store?sport=Badminton' },
+  { sport: 'Pickleball', kind: 'paddle', tag: 'Paddles', title: 'Core thickness and face texture guide', text: '16mm polymer control vs 14mm power, and raw T700 carbon fiber vs fiberglass faces.', cta: 'Shop pickleball', to: '/store?sport=Pickleball' },
+  { sport: 'Padel', kind: 'padel', tag: 'Rackets', title: 'Round vs teardrop vs diamond shapes', text: 'EVA core hardness, carbon weaves, and turf shoes suited for cage and glass courts.', cta: 'Shop padel', to: '/store?sport=Padel' },
+  { sport: 'Basketball', kind: 'basketball', tag: 'Game Balls & Shoes', title: 'Indoor leather vs outdoor composite', text: 'Official Size 5/6/7 game balls, high/low-top court shoes, and protective sleeves.', cta: 'Shop basketball', to: '/store?sport=Basketball' },
+  { sport: 'Table Tennis', kind: 'ttbat', tag: 'Blades & Rubbers', title: 'Plies, handles and ITTF rubbers', text: 'Match offensive ALC blades, 2.1mm inverted rubbers, and 3-star 40+ ABS balls.', cta: 'Shop table tennis', to: '/store?sport=Table%20Tennis' }
 ];
 
 // A titled strip of four products for the landing page; each strip is its own small query.

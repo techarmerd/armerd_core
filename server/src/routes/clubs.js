@@ -21,7 +21,7 @@ const createSchema = z.object({
   city: z.string().trim().optional(),
   country: z.string().trim().toUpperCase().length(2, 'Choose the club’s country').default('IN'),
   postcode: z.string().trim().min(3, 'Enter the club’s pincode or postcode').max(12),
-  sports: z.array(z.enum(ALLOWED_SPORTS)).min(1, 'Pick at least one sport (Badminton or Pickleball)')
+  sports: z.array(z.enum(ALLOWED_SPORTS)).min(1, 'Pick at least one sport')
 });
 
 // What a new club starts with, by country: its clock and Armerd's delivery fee. Currency and tax come from the market.

@@ -1,4 +1,5 @@
-// Armerd Master Equipment Catalogue — Focused strictly on Badminton & Pickleball.
+// Armerd Master Equipment Catalogue — Game-Wise 3-Level Taxonomy across 5 Sports:
+//   Badminton, Pickleball, Padel, Basketball, Table Tennis.
 // Every item carries Level 1 Sport, Level 2 Subcategory, Level 3 Technical Specs, and Level 4 Variant Presets.
 
 const optsMatrix = (weights, grips, colours) => {
@@ -10,8 +11,6 @@ const optsMatrix = (weights, grips, colours) => {
   }
   return out;
 };
-
-const listOf = (key, values, extra = {}) => values.map((v) => ({ options: { [key]: v, ...extra } }));
 
 const PRESETS = {
   none: [{ options: {} }],
@@ -36,9 +35,7 @@ const PRESETS = {
     { options: { gauge: '0.65 mm', pack: '10m set', colour: 'White' } },
     { options: { gauge: '0.68 mm', pack: '10m set', colour: 'Yellow' } }
   ],
-  stringReel: [
-    { options: { gauge: '0.66 mm', pack: '200m reel', colour: 'White' } }
-  ],
+  stringReel: [{ options: { gauge: '0.66 mm', pack: '200m reel', colour: 'White' } }],
   gripPack: [
     { options: { pack: '3-pack', colour: 'White' } },
     { options: { pack: '3-pack', colour: 'Black' } },
@@ -57,6 +54,44 @@ const PRESETS = {
     { options: { pack: 'Box of 6', colour: 'Optic Green' } },
     { options: { pack: 'Pack of 12', colour: 'Optic Green' } }
   ],
+  padelRacket: [
+    { options: { weight: '355 g', gripSize: '4 1/4"', colour: 'Carbon/Lime' } },
+    { options: { weight: '365 g', gripSize: '4 1/4"', colour: 'Carbon/Lime' } }
+  ],
+  padelBalls: [
+    { options: { pack: 'Tube of 3', colour: 'Optic Yellow' } },
+    { options: { pack: 'Case of 24 tubes', colour: 'Optic Yellow' } }
+  ],
+  basketballs: [
+    { options: { size: 'Size 6 (28.5")', colour: 'Orange' } },
+    { options: { size: 'Size 7 (Official)', colour: 'Orange' } }
+  ],
+  basketballJunior: [
+    { options: { size: 'Size 5 (Youth)', colour: 'Orange' } },
+    { options: { size: 'Size 6 (28.5")', colour: 'Orange' } },
+    { options: { size: 'Size 7 (Official)', colour: 'Orange' } }
+  ],
+  gearSizes: [
+    { options: { size: 'S', colour: 'Black' } },
+    { options: { size: 'M', colour: 'Black' } },
+    { options: { size: 'L', colour: 'Black' } }
+  ],
+  hoopSet: [{ options: { size: 'Standard', colour: 'Black/Red' } }],
+  ttHandle: [
+    { options: { handle: 'Flared (FL)', colour: 'Natural Wood/Black' } },
+    { options: { handle: 'Straight (ST)', colour: 'Natural Wood/Black' } }
+  ],
+  ttRubber: [
+    { options: { colour: 'Red', thickness: '2.1 mm' } },
+    { options: { colour: 'Black', thickness: '2.1 mm' } },
+    { options: { colour: 'Black', thickness: '1.9 mm' } }
+  ],
+  ttBalls: [
+    { options: { pack: 'Box of 3', colour: 'White' } },
+    { options: { pack: 'Box of 6', colour: 'White' } },
+    { options: { pack: 'Pack of 60', colour: 'White' } }
+  ],
+  ttTable: [{ options: { size: 'ITTF Regulation (274×152.5 cm)', colour: 'Navy Blue' } }],
   bag: [
     { options: { colour: 'Black/Lime', size: 'Standard' } },
     { options: { colour: 'Navy/White', size: 'Standard' } }
@@ -96,9 +131,8 @@ const add = (sport, category, preset, rows, defaultAttrs = {}) => {
   }
 };
 
-// ============ BADMINTON ============
+// ============ 1. BADMINTON ============
 
-// 1. Rackets
 add('Badminton', 'Rackets', 'badmintonRacket', [
   ['Yonex', 'Astrox 99 Pro', 239, 'Pro', { balance: 'Head heavy', flexibility: 'Stiff', material: 'HM Graphite / Namd', maxTension: '28' }],
   ['Yonex', 'Astrox 88S Pro', 239, 'Pro', { balance: 'Head heavy', flexibility: 'Stiff', material: 'HM Graphite / CFR', maxTension: '28' }],
@@ -125,8 +159,6 @@ add('Badminton', 'Rackets', 'badmintonRacketLight', [
   ['Li-Ning', 'G-Force 3600 Superlite', 42, 'Beginner', { balance: 'Head heavy', flexibility: 'Flexible', material: 'Carbon Fiber', maxTension: '28' }],
   ['Apacs', 'Edgesaber 10', 55, 'Intermediate', { balance: 'Even', flexibility: 'Medium', material: 'Hi Modulus Graphite', maxTension: '30' }]
 ]);
-
-// 2. Shuttlecocks
 add('Badminton', 'Shuttlecocks', 'badmintonShuttleTube', [
   ['Yonex', 'Aerosensa 50', 42, 'Pro', { featherType: 'Goose Feather', speed: '77 (Medium)', material: 'Natural Portugal cork & goose feather' }],
   ['Yonex', 'Aerosensa 30', 34, 'Intermediate', { featherType: 'Goose Feather', speed: '77 (Medium)', material: 'Natural cork & goose feather' }],
@@ -141,8 +173,6 @@ add('Badminton', 'Shuttlecocks', 'nylonShuttleTube', [
   ['Yonex', 'Mavis 2000', 20, 'Intermediate', { featherType: 'Nylon / Synthetic', speed: 'Medium', material: 'Natural cork & Wing Rib nylon' }],
   ['Yonex', 'Mavis 300', 14, 'Beginner', { featherType: 'Nylon / Synthetic', speed: 'Medium', material: 'Synthetic cork & nylon skirt' }]
 ]);
-
-// 3. Shoes (Badminton)
 add('Badminton', 'Shoes', 'shoes', [
   ['Yonex', 'Power Cushion 65 Z3', 135, 'Advanced', { courtType: 'Indoor non-marking', material: 'Synthetic leather & double raschel mesh', cushioning: 'Power Cushion+' }],
   ['Yonex', 'Power Cushion Aerus Z2', 140, 'Advanced', { courtType: 'Indoor non-marking', material: 'Feather Bounce Foam & Seamless Mesh', cushioning: 'Power Cushion+' }],
@@ -153,8 +183,6 @@ add('Badminton', 'Shoes', 'shoes', [
   ['Asics', 'Gel-Rocket 11', 80, 'Beginner', { courtType: 'Indoor non-marking', material: 'Breathable open mesh', cushioning: 'Forefoot GEL + TRUSSTIC' }],
   ['Mizuno', 'Wave Claw 3', 100, 'Intermediate', { courtType: 'Indoor non-marking', material: 'Synthetic leather & mesh', cushioning: 'Mizuno Enerzy' }]
 ]);
-
-// 4. Grips (Badminton)
 add('Badminton', 'Grips', 'gripPack', [
   ['Yonex', 'Super Grap Overgrip (AC102)', 6, 'All levels', { gripType: 'Overgrip', feel: 'Tacky', material: 'Polyurethane' }],
   ['Yonex', 'Wet Super Mesh Grap', 7, 'All levels', { gripType: 'Overgrip', feel: 'Dry', material: 'Perforated Polyurethane' }],
@@ -165,8 +193,6 @@ add('Badminton', 'Grips', 'gripPack', [
 add('Badminton', 'Grips', 'towelGrip', [
   ['Yonex', 'AC402 Towel Grip', 8, 'Advanced', { gripType: 'Towel grip', feel: 'Dry', material: '100% Cotton' }]
 ]);
-
-// 5. Strings (Badminton)
 add('Badminton', 'Strings', 'stringSet', [
   ['Yonex', 'BG65', 8, 'Beginner', { material: 'Braided Nylon', feel: 'Durability', recommendedTension: '22–26 lbs' }],
   ['Yonex', 'BG80', 11, 'Advanced', { material: 'High-Polymer Nylon', feel: 'Control', recommendedTension: '24–28 lbs' }],
@@ -180,8 +206,6 @@ add('Badminton', 'Strings', 'stringReel', [
   ['Yonex', 'BG65 200m Reel', 110, 'All levels', { material: 'Braided Nylon', feel: 'Durability', recommendedTension: '22–26 lbs' }],
   ['Yonex', 'BG80 200m Reel', 145, 'Pro', { material: 'High-Polymer Nylon', feel: 'Control', recommendedTension: '24–28 lbs' }]
 ]);
-
-// 6. Bags (Badminton)
 add('Badminton', 'Bags', 'bag', [
   ['Yonex', 'Pro Racquet Bag 9-Pack', 115, 'Pro', { bagType: 'Kit bag', capacity: '9-racket', thermalCompartment: 'Yes', material: 'Polyester + PU' }],
   ['Yonex', 'Team Racquet Bag 6-Pack', 70, 'Intermediate', { bagType: 'Kit bag', capacity: '6-racket', thermalCompartment: 'Yes', material: 'Polyester' }],
@@ -189,8 +213,6 @@ add('Badminton', 'Bags', 'bag', [
   ['Victor', 'BR9213 Tournament Bag', 80, 'Advanced', { bagType: 'Kit bag', capacity: '6-racket', thermalCompartment: 'Yes', material: 'Polyester + PVC' }],
   ['Li-Ning', 'ABJT Kit Bag', 60, 'Intermediate', { bagType: 'Kit bag', capacity: '6-racket', thermalCompartment: 'No', material: 'Polyester' }]
 ]);
-
-// 7. Apparel (Badminton)
 add('Badminton', 'Apparel', 'apparel', [
   ['Yonex', 'Pro Tournament Crew Tee', 35, 'All levels', { apparelType: 'Jersey / Tee', material: 'VeryCool Dry Polyester', gender: 'Unisex' }],
   ['Li-Ning', 'Match Day Jersey', 28, 'All levels', { apparelType: 'Jersey / Tee', material: 'AT Dry Polyester', gender: 'Men' }],
@@ -199,15 +221,11 @@ add('Badminton', 'Apparel', 'apparel', [
   ['Yonex', 'Court Skort', 36, 'All levels', { apparelType: 'Skort', material: 'Stretch Poly-Spandex', gender: 'Women' }],
   ['Yonex', '3D Ergo Crew Socks', 12, 'All levels', { apparelType: 'Socks', material: 'Cotton / Nylon / Spandex', gender: 'Unisex' }]
 ]);
-
-// 8. Nets (Badminton)
 add('Badminton', 'Nets', 'netSingle', [
   ['Yonex', 'AC152 Tournament Badminton Net', 75, 'Pro', { netType: 'Tournament', dimensions: '6.02 m × 0.76 m', material: 'Braided Nylon with steel cable' }],
   ['Cosco', 'Club Nylon Badminton Net', 24, 'Beginner', { netType: 'Practice', dimensions: '6.1 m × 0.76 m', material: 'Twisted Nylon' }],
   ['Decathlon', 'Perfly Easy Net 3m', 42, 'Beginner', { netType: 'Portable', dimensions: '3.0 m × 1.55 m', material: 'Steel poles + PE mesh' }]
 ]);
-
-// 9. Accessories (Badminton)
 add('Badminton', 'Accessories', 'accPack', [
   ['Yonex', 'AC489 Wide Wristband', 8, 'All levels', { accessoryType: 'Wristband', material: 'Cotton / Nylon blend' }],
   ['Yonex', 'AC1056 Microfiber Sports Towel', 14, 'All levels', { accessoryType: 'Sports towel', material: '100% Cotton' }],
@@ -215,9 +233,8 @@ add('Badminton', 'Accessories', 'accPack', [
   ['Yonex', 'Logo Stencil Card & Ink', 12, 'All levels', { accessoryType: 'Stencil', material: 'Composite / Water-based ink' }]
 ]);
 
-// ============ PICKLEBALL ============
+// ============ 2. PICKLEBALL ============
 
-// 1. Paddles
 add('Pickleball', 'Paddles', 'paddle', [
   ['Joola', 'Ben Johns Perseus 16mm', 220, 'Pro', { material: 'Carbon Friction Surface (T700)', thickness: '16mm', coreType: 'Polymer Honeycomb', surfaceTexture: 'Raw Carbon Fiber', shape: 'Elongated', usapApproved: 'Yes' }],
   ['Joola', 'Hyperion CFS 14', 190, 'Advanced', { material: 'Carbon Friction Surface', thickness: '14mm', coreType: 'Polymer Honeycomb', surfaceTexture: 'Raw Carbon Fiber', shape: 'Elongated', usapApproved: 'Yes' }],
@@ -236,8 +253,6 @@ add('Pickleball', 'Paddles', 'paddle', [
   ['Head', 'Radical Tour Grit', 155, 'Advanced', { material: 'Graphite SpinOn', thickness: '14mm', coreType: 'Polymer Honeycomb', surfaceTexture: 'Graphite', shape: 'Standard', usapApproved: 'Yes' }],
   ['Onix', 'Z5 Graphite', 85, 'Beginner', { material: 'Graphite', thickness: '13mm', coreType: 'Nomex Honeycomb', surfaceTexture: 'Graphite', shape: 'Wide body', usapApproved: 'Yes' }]
 ]);
-
-// 2. Pickleballs
 add('Pickleball', 'Pickleballs', 'pickleballs', [
   ['Franklin', 'X-40 Outdoor Balls', 14, 'All levels', { playEnvironment: 'Outdoor', holes: '40-hole', material: 'Rotational molded PE', usapApproved: 'Yes' }],
   ['Selkirk', 'Pro S1 Outdoor Balls', 18, 'Pro', { playEnvironment: 'Outdoor', holes: '40-hole', material: 'Aerodynamic PE', usapApproved: 'Yes' }],
@@ -247,8 +262,6 @@ add('Pickleball', 'Pickleballs', 'pickleballs', [
   ['Franklin', 'X-26 Indoor Balls', 13, 'All levels', { playEnvironment: 'Indoor', holes: '26-hole', material: 'EVA / PE blend', usapApproved: 'Yes' }],
   ['Gamma', 'Photon Indoor Balls', 14, 'Intermediate', { playEnvironment: 'Indoor', holes: '26-hole', material: '2-piece balanced PE', usapApproved: 'Yes' }]
 ]);
-
-// 3. Shoes (Pickleball)
 add('Pickleball', 'Shoes', 'shoes', [
   ['Asics', 'Gel-Renma', 105, 'Intermediate', { courtType: 'Hard outdoor / All-court', material: 'Synthetic leather & mesh', cushioning: 'GEL + Flex grooves' }],
   ['Asics', 'Gel-Resolution 9 Court', 145, 'Pro', { courtType: 'Hard outdoor / All-court', material: 'DYNAWALL & FLEXION FIT', cushioning: 'AHARPLUS outsole + GEL' }],
@@ -257,44 +270,247 @@ add('Pickleball', 'Shoes', 'shoes', [
   ['Babolat', 'Jet Mach Pickleball', 135, 'Advanced', { courtType: 'Hard outdoor / All-court', material: 'Matryx Evo weave', cushioning: 'Michelin rubber + KPRS-X' }],
   ['Wilson', 'Rush Pro Ace Pickleball', 115, 'Intermediate', { courtType: 'Hard outdoor / All-court', material: 'Wide toe box mesh', cushioning: '4D Support Chassis' }]
 ]);
-
-// 4. Grips (Pickleball)
 add('Pickleball', 'Grips', 'gripPack', [
   ['Joola', 'Feel-Tec Pure Overgrip', 9, 'All levels', { gripType: 'Overgrip', feel: 'Tacky', material: 'PU Elastomer' }],
   ['Selkirk', 'Geo Grip Overgrip', 10, 'All levels', { gripType: 'Overgrip', feel: 'Dry', material: 'Micro-perforated PU' }],
   ['Gamma', 'Supreme Overgrip', 8, 'All levels', { gripType: 'Overgrip', feel: 'Tacky', material: 'Polyurethane' }],
   ['Hesacore', 'Carbon Hex Ergonomic Grip', 24, 'Advanced', { gripType: 'Hex / Contour', feel: 'Cushioned', material: 'Silicone honeycomb' }]
 ]);
-
-// 5. Bags (Pickleball)
 add('Pickleball', 'Bags', 'bag', [
   ['Joola', 'Tour Elite Pro Bag', 95, 'Pro', { bagType: 'Tour duffel', capacity: '6+ paddles', material: 'Heavy-duty Polyester' }],
   ['Selkirk', 'Core Line Team Backpack', 80, 'Intermediate', { bagType: 'Backpack', capacity: '3-4 paddles', material: 'Polyurethane + Ripstop' }],
   ['Franklin', 'Pickleball Sling Bag', 42, 'All levels', { bagType: 'Paddle sling', capacity: '1-2 paddles', material: 'Ripstop nylon' }],
   ['CRBN', 'Neoprene Paddle Cover', 18, 'All levels', { bagType: 'Paddle cover', capacity: '1-2 paddles', material: 'Neoprene' }]
 ]);
-
-// 6. Nets (Pickleball)
 add('Pickleball', 'Nets', 'netSingle', [
   ['Selkirk', 'Pro Tournament Portable Net', 185, 'Pro', { netType: 'Tournament', dimensions: '22 ft × 36 in', material: 'Powder-coated steel frame & knotless nylon net' }],
   ['Franklin', 'Regulation Pickleball Net System', 135, 'Intermediate', { netType: 'Regulation USAP', dimensions: '22 ft × 36 in', material: 'Heavy-duty steel poles & PE net' }],
   ['Joola', 'Half-Court Practice Net 10ft', 75, 'Beginner', { netType: 'Portable half-court', dimensions: '10 ft × 36 in', material: 'Steel tube frame & polyester mesh' }]
 ]);
-
-// 7. Apparel (Pickleball)
 add('Pickleball', 'Apparel', 'apparel', [
   ['Joola', 'Match Performance Tee', 32, 'All levels', { apparelType: 'Tee / Polo', material: 'Quick-dry polyester', gender: 'Unisex' }],
   ['Selkirk', 'Pro Line Court Polo', 48, 'All levels', { apparelType: 'Tee / Polo', material: 'Stretch moisture-wicking knit', gender: 'Men' }],
   ['Nike', 'Court Victory Skort', 48, 'All levels', { apparelType: 'Skort', material: 'Dri-FIT Poly-Spandex', gender: 'Women' }],
   ['Joola', 'Court Performance Shorts', 34, 'All levels', { apparelType: 'Shorts', material: 'Lightweight stretch woven', gender: 'Unisex' }]
 ]);
-
-// 8. Accessories (Pickleball)
 add('Pickleball', 'Accessories', 'accPack', [
   ['Selkirk', 'Protective Edge Guard Tape', 9, 'All levels', { accessoryType: 'Edge guard tape', material: 'Clear / Black TPU' }],
   ['CRBN', 'Paddle Face Cleaner Eraser', 14, 'All levels', { accessoryType: 'Paddle eraser', material: 'Natural soft rubber' }],
   ['Joola', 'Tungsten Weight Strips', 16, 'Pro', { accessoryType: 'Lead weight tape', material: 'Non-toxic weighted silicone' }],
   ['Franklin', 'Pickleball Retrieval Tube', 22, 'All levels', { accessoryType: 'Ball pickup tube', material: 'Lightweight acrylic' }]
+]);
+
+// ============ 3. PADEL ============
+
+add('Padel', 'Rackets', 'padelRacket', [
+  ['Bullpadel', 'Vertex 04', 280, 'Pro', { shape: 'Diamond', core: 'Hard EVA', faceMaterial: '12K Carbon', balance: 'High / Head heavy', surfaceFinish: '3D Rough / Sand' }],
+  ['Bullpadel', 'Hack 03', 260, 'Pro', { shape: 'Diamond', core: 'Hard EVA', faceMaterial: '18K Carbon', balance: 'High / Head heavy', surfaceFinish: 'Glossy' }],
+  ['Bullpadel', 'Neuron 02', 240, 'Advanced', { shape: 'Hybrid', core: 'Medium EVA', faceMaterial: '3K Carbon', balance: 'Medium / Even', surfaceFinish: 'Matte' }],
+  ['Bullpadel', 'Flow Woman', 150, 'Intermediate', { shape: 'Diamond', core: 'Soft EVA', faceMaterial: 'Fiberglass', balance: 'Medium / Even', surfaceFinish: '3D Rough / Sand' }],
+  ['Nox', 'AT10 Luxury Genius 18K', 280, 'Pro', { shape: 'Teardrop', core: 'HR3 High-Recovery EVA', faceMaterial: '18K Carbon', balance: 'Medium / Even', surfaceFinish: '3D Rough / Sand' }],
+  ['Nox', 'ML10 Pro Cup', 210, 'Advanced', { shape: 'Round', core: 'HR3 High-Recovery EVA', faceMaterial: '3K Carbon', balance: 'Low / Handle heavy', surfaceFinish: 'Glossy' }],
+  ['Nox', 'X-One Evo', 110, 'Beginner', { shape: 'Round', core: 'HR3 High-Recovery EVA', faceMaterial: 'Fiberglass', balance: 'Low / Handle heavy', surfaceFinish: 'Glossy' }],
+  ['Adidas', 'Metalbone 3.3', 290, 'Pro', { shape: 'Diamond', core: 'Soft EVA', faceMaterial: 'Aluminized Carbon', balance: 'High / Head heavy', surfaceFinish: '3D Rough / Sand' }],
+  ['Adidas', 'Adipower Multiweight', 260, 'Advanced', { shape: 'Diamond', core: 'Hard EVA', faceMaterial: '18K Carbon', balance: 'High / Head heavy', surfaceFinish: '3D Rough / Sand' }],
+  ['Adidas', 'Cross It 3.3', 175, 'Intermediate', { shape: 'Teardrop', core: 'Medium EVA', faceMaterial: '12K Carbon', balance: 'Medium / Even', surfaceFinish: '3D Rough / Sand' }],
+  ['Head', 'Speed Pro', 270, 'Pro', { shape: 'Teardrop', core: 'Foam', faceMaterial: '3K Carbon', balance: 'Medium / Even', surfaceFinish: 'Matte' }],
+  ['Head', 'Flash', 90, 'Beginner', { shape: 'Teardrop', core: 'Foam', faceMaterial: 'Fiberglass', balance: 'Low / Handle heavy', surfaceFinish: 'Matte' }],
+  ['Babolat', 'Technical Viper', 280, 'Pro', { shape: 'Diamond', core: 'Hard EVA', faceMaterial: '12K Carbon', balance: 'High / Head heavy', surfaceFinish: '3D Rough / Sand' }],
+  ['Babolat', 'Air Viper', 260, 'Advanced', { shape: 'Hybrid', core: 'Medium EVA', faceMaterial: '18K Carbon', balance: 'Medium / Even', surfaceFinish: '3D Rough / Sand' }],
+  ['Babolat', 'Counter Veron', 225, 'Advanced', { shape: 'Round', core: 'Soft EVA', faceMaterial: '3K Carbon', balance: 'Low / Handle heavy', surfaceFinish: '3D Rough / Sand' }],
+  ['Wilson', 'Bela Pro V2.5', 270, 'Pro', { shape: 'Diamond', core: 'Hard EVA', faceMaterial: '3K Carbon', balance: 'High / Head heavy', surfaceFinish: '3D Rough / Sand' }],
+  ['Siux', 'Diablo Revolution Pro', 250, 'Advanced', { shape: 'Hybrid', core: 'Medium EVA', faceMaterial: '18K Carbon', balance: 'Medium / Even', surfaceFinish: 'Matte' }]
+]);
+add('Padel', 'Padel balls', 'padelBalls', [
+  ['Head', 'Padel Pro Balls', 8, 'All levels', { ballType: 'Pressurized tournament', felt: 'High-density woven felt', fipApproved: 'Yes' }],
+  ['Head', 'Padel Pro S Balls', 9, 'Pro', { ballType: 'High-speed Pro S', felt: 'High-density woven felt', fipApproved: 'Yes' }],
+  ['Wilson', 'X3 Padel Balls', 8, 'Intermediate', { ballType: 'Pressurized tournament', felt: 'High-density woven felt', fipApproved: 'Yes' }],
+  ['Bullpadel', 'Premium Pro Balls', 8, 'Advanced', { ballType: 'Pressurized tournament', felt: 'Synthetic needle felt', fipApproved: 'Yes' }],
+  ['Babolat', 'Court Padel Balls', 7, 'Beginner', { ballType: 'Training / Practice', felt: 'Synthetic needle felt', fipApproved: 'Yes' }],
+  ['Nox', 'Pro Titanium Balls', 9, 'Pro', { ballType: 'High-speed Pro S', felt: 'High-density woven felt', fipApproved: 'Yes' }]
+]);
+add('Padel', 'Shoes', 'shoes', [
+  ['Babolat', 'Jet Premura 2 Padel', 145, 'Pro', { soleType: 'Hybrid Mondo turf', material: 'Matryx Evo breathable mesh', cushioning: 'Michelin Padel outsole + KPRS-X' }],
+  ['Asics', 'Gel-Resolution 9 Padel', 145, 'Pro', { soleType: 'Clay / Herringbone', material: 'DYNAWALL + FLEXION FIT', cushioning: 'AHARPLUS + Rearfoot GEL' }],
+  ['Asics', 'Gel-Padel Pro 5', 105, 'Intermediate', { soleType: 'Omni / All-padel mixed', material: 'Synthetic leather & mesh', cushioning: 'TRUSSTIC + Forefoot GEL' }],
+  ['Bullpadel', 'Vertex Vibram', 125, 'Advanced', { soleType: 'Hybrid Mondo turf', material: 'Knit mesh + Thermo-sealed toe', cushioning: 'Vibram sole + Dual-density Phylon' }],
+  ['Nox', 'AT10 Lux Padel', 120, 'Advanced', { soleType: 'Hybrid Mondo turf', material: 'Mesh + Lateral TPU cage', cushioning: 'AGG drop + Ortholite insole' }],
+  ['Head', 'Sprint Pro 3.5 Padel', 115, 'Intermediate', { soleType: 'Clay / Herringbone', material: 'Lightweight knit mesh', cushioning: 'Tri-NRG midsole' }]
+]);
+add('Padel', 'Grips', 'gripPack', [
+  ['Head', 'Xtreme Soft Padel Overgrip', 9, 'All levels', { gripType: 'Overgrip', feel: 'Tacky', material: 'Super-tacky Elastomer' }],
+  ['Bullpadel', 'Gripper Pro Overgrip', 8, 'All levels', { gripType: 'Overgrip', feel: 'Perforated / Sweat-absorbent', material: 'Polyurethane' }],
+  ['Nox', 'Pro Overgrip', 8, 'All levels', { gripType: 'Overgrip', feel: 'Dry', material: 'Micro-perforated PU' }],
+  ['Hesacore', 'Padel Tour Undergrip', 25, 'Pro', { gripType: 'Under-grip ergonomic (Hesacore)', feel: 'Cushioned', material: 'Honeycomb anti-vibration Silicone' }]
+]);
+add('Padel', 'Bags', 'bag', [
+  ['Bullpadel', 'BPP-24 Vertex Paletero', 115, 'Pro', { bagType: 'Paletero / Racket bag', capacity: '6+ rackets', thermalCompartment: 'Yes', material: '1680D Polyester' }],
+  ['Head', 'Pro X Padel Bag L', 95, 'Advanced', { bagType: 'Paletero / Racket bag', capacity: '3-4 rackets', thermalCompartment: 'Yes', material: 'Recycled PET + PU' }],
+  ['Nox', 'AT10 Team Padel Bag', 95, 'Advanced', { bagType: 'Paletero / Racket bag', capacity: '3-4 rackets', thermalCompartment: 'Yes', material: 'Technical Polyester' }],
+  ['Babolat', 'RH Team Padel Backpack', 80, 'Intermediate', { bagType: 'Padel backpack', capacity: '1-2 rackets', thermalCompartment: 'Yes', material: 'Recycled Waterproof Canvas' }],
+  ['Adidas', 'Multigame Padel Bag', 100, 'Intermediate', { bagType: 'Tournament duffle', capacity: '6+ rackets', thermalCompartment: 'Yes', material: 'Waterproof Nylon' }]
+]);
+add('Padel', 'Nets', 'netSingle', [
+  ['Bullpadel', 'FIP Tournament Padel Net', 165, 'Pro', { netType: 'FIP Regulation Court Net', dimensions: '10.0 m × 0.88 m', material: 'High-tenacity Polypropylene + Steel cable' }],
+  ['Head', 'Championship Padel Court Net', 145, 'Advanced', { netType: 'Club Tournament Net', dimensions: '10.0 m × 0.88 m', material: 'UV-stabilized knotless Nylon' }],
+  ['Adidas', 'Club Padel Practice Net', 120, 'Beginner', { netType: 'Portable Practice Net', dimensions: '10.0 m × 0.88 m', material: 'Braided PE + PVC headband' }]
+]);
+add('Padel', 'Apparel', 'apparel', [
+  ['Bullpadel', 'Premier Match Polo', 45, 'All levels', { apparelType: 'Match Tee / Polo', material: 'Quickerdry Polyester', gender: 'Men' }],
+  ['Nox', 'Pro Team Technical Tee', 34, 'All levels', { apparelType: 'Match Tee / Polo', material: 'Balance Fresh Polyester', gender: 'Unisex' }],
+  ['Head', 'Club Performance Padel Shorts', 38, 'All levels', { apparelType: 'Shorts', material: 'Moisture-transfer woven poly', gender: 'Men' }],
+  ['Bullpadel', 'Court Padel Skort', 44, 'All levels', { apparelType: 'Skort', material: 'Stretch Poly-Elastane', gender: 'Women' }]
+]);
+add('Padel', 'Accessories', 'accPack', [
+  ['Head', 'Padel Frame Protector Tape', 7, 'All levels', { accessoryType: 'Frame protector tape', material: 'Clear 3M Polyurethane' }],
+  ['Pascal Box', '3B Ball Pressurizer', 55, 'Advanced', { accessoryType: 'Ball pressurizer', material: 'Reinforced Polycarbonate' }],
+  ['Bullpadel', 'Custom Weight Frame Strips', 18, 'Pro', { accessoryType: 'Frame protector tape', material: 'Aluminum weighted adhesive' }],
+  ['Nox', 'Match Cotton Wristbands', 9, 'All levels', { accessoryType: 'Wristbands / Headband', material: 'Cotton / Elastane blend' }]
+]);
+
+// ============ 4. BASKETBALL ============
+
+add('Basketball', 'Basketballs', 'basketballs', [
+  ['Wilson', 'Evolution Indoor Game Ball', 80, 'Pro', { surface: 'Indoor hardwood', material: 'Microfiber composite leather', construction: 'Cushion core carcass', fibaNbaApproved: 'Yes' }],
+  ['Spalding', 'TF-1000 Legacy', 75, 'Pro', { surface: 'Indoor hardwood', material: 'Microfiber composite leather', construction: 'Deep pebble channels', fibaNbaApproved: 'Yes' }],
+  ['Molten', 'BG4500 FIBA Official', 90, 'Pro', { surface: 'Indoor hardwood', material: 'Full-grain leather', construction: 'Competition laid-in channels', fibaNbaApproved: 'Yes' }],
+  ['Nike', 'Elite Championship 8P', 78, 'Pro', { surface: 'Indoor hardwood', material: 'Microfiber composite leather', construction: 'Deep pebble channels', fibaNbaApproved: 'Yes' }],
+  ['Spalding', 'Zi/O Excel Composite', 42, 'Intermediate', { surface: 'Indoor/Outdoor composite', material: 'Microfiber composite leather', construction: 'Cushion core carcass', fibaNbaApproved: 'No' }],
+  ['Wilson', 'NBA Forge Composite', 32, 'Intermediate', { surface: 'Indoor/Outdoor composite', material: 'Microfiber composite leather', construction: 'Deep pebble channels', fibaNbaApproved: 'No' }],
+  ['Nike', 'Dominate 8P', 28, 'Beginner', { surface: 'Outdoor concrete / asphalt', material: 'Performance rubber', construction: 'Deep pebble channels', fibaNbaApproved: 'No' }]
+]);
+add('Basketball', 'Basketballs', 'basketballJunior', [
+  ['Spalding', 'NBA Street Outdoor', 24, 'Beginner', { surface: 'Outdoor concrete / asphalt', material: 'Performance rubber', construction: 'Deep pebble channels', fibaNbaApproved: 'No' }],
+  ['Spalding', 'TF-250 All Surface', 26, 'Beginner', { surface: 'Indoor/Outdoor composite', material: 'Microfiber composite leather', construction: 'Deep pebble channels', fibaNbaApproved: 'No' }],
+  ['Wilson', 'NCAA Replica', 32, 'Intermediate', { surface: 'Indoor/Outdoor composite', material: 'Microfiber composite leather', construction: 'Competition laid-in channels', fibaNbaApproved: 'No' }]
+]);
+add('Basketball', 'Shoes', 'shoes', [
+  ['Nike', 'LeBron 21', 200, 'Pro', { cutHeight: 'Low-top', courtType: 'Indoor hardwood', cushioning: 'Air Zoom Turbo + Cushlon 2.0', material: 'Dimensional mesh cabling' }],
+  ['Nike', 'KD 16', 160, 'Pro', { cutHeight: 'Low-top', courtType: 'Indoor hardwood', cushioning: 'Zoom Air Strobel + Cushlon', material: 'Multilayer lightweight mesh' }],
+  ['Nike', 'Air Jordan 39', 200, 'Pro', { cutHeight: 'Mid-top', courtType: 'Indoor hardwood', cushioning: 'Full-length ZoomX + Air Zoom', material: 'Knit & suede chassis' }],
+  ['Nike', 'Giannis Immortality 3', 88, 'Intermediate', { cutHeight: 'Low-top', courtType: 'All-court', cushioning: 'Sculpted foam midsole', material: 'Engineered mesh' }],
+  ['Adidas', 'Harden Vol. 8', 160, 'Pro', { cutHeight: 'Low-top', courtType: 'Indoor hardwood', cushioning: 'JET BOOST full length', material: 'Internal knit bootie + EVA cage' }],
+  ['Adidas', 'Dame 8 Extply', 120, 'Advanced', { cutHeight: 'Low-top', courtType: 'All-court', cushioning: 'Bounce Pro dual-density', material: 'Recycled knit mesh' }],
+  ['Under Armour', 'Curry 11', 160, 'Pro', { cutHeight: 'Low-top', courtType: 'Indoor hardwood', cushioning: 'Dual-density UA Flow', material: 'UA Warp upper' }],
+  ['Under Armour', 'Lockdown 6', 70, 'Beginner', { cutHeight: 'Mid-top', courtType: 'Outdoor asphalt / XDR', cushioning: 'EVA midsole', material: 'Leather + breathable mesh' }],
+  ['Puma', 'MB.03', 125, 'Advanced', { cutHeight: 'Mid-top', courtType: 'All-court', cushioning: 'NITRO Infused foam', material: 'Monomesh upper' }],
+  ['New Balance', 'Two WXY v4', 120, 'Advanced', { cutHeight: 'Mid-top', courtType: 'All-court', cushioning: 'FuelCell + Fresh Foam X', material: 'Mesh + Synthetic overlays' }],
+  ['Li-Ning', 'Way of Wade 10', 190, 'Pro', { cutHeight: 'Mid-top', courtType: 'Indoor hardwood', cushioning: 'Full-length Boom + Carbon plate', material: 'Breathable knit & TPU' }]
+]);
+add('Basketball', 'Apparel', 'apparel', [
+  ['Nike', 'Dri-FIT Icon Game Jersey', 48, 'All levels', { apparelType: 'Game Jersey', material: 'Dri-FIT double-knit mesh', gender: 'Men' }],
+  ['Adidas', 'Pro Madness Basketball Shorts', 45, 'All levels', { apparelType: 'Basketball Shorts', material: 'AEROREADY poly-mesh', gender: 'Men' }],
+  ['Under Armour', 'Curry Splash Practice Tee', 36, 'All levels', { apparelType: 'Shooting Shirt', material: 'Charged Cotton blend', gender: 'Unisex' }],
+  ['Nike', 'Pro Compression Tank Top', 38, 'Advanced', { apparelType: 'Compression Top', material: 'Dri-FIT Stretch Spandex', gender: 'Unisex' }],
+  ['Nike', 'Pro 3/4 Compression Tights', 45, 'Advanced', { apparelType: 'Compression Tights', material: 'Dri-FIT 4-way stretch', gender: 'Men' }]
+]);
+add('Basketball', 'Hoops & Nets', 'hoopSet', [
+  ['Spalding', 'The Beast Portable Hoop 54"', 349, 'Pro', { equipmentType: 'Portable hoop system', backboardSize: '54" Tempered glass + Arena Slam rim', material: 'Powder-coated steel & glass' }],
+  ['Lifetime', 'Wall-Mounted Pro Hoop 48"', 185, 'Intermediate', { equipmentType: 'Wall-mounted hoop', backboardSize: '48" Shatterproof polycarbonate', material: 'Steel frame & polycarbonate' }],
+  ['Spalding', 'Pro Heavy-Duty Nylon Net', 14, 'All levels', { equipmentType: 'Nylon net', backboardSize: 'Standard 12-loop rim', material: 'All-weather braided Nylon' }],
+  ['Wilson', 'Outdoor Chain Basketball Net', 22, 'Beginner', { equipmentType: 'Heavy-duty chain net', backboardSize: 'Standard 12-loop rim', material: 'Zinc-plated galvanized steel' }]
+]);
+add('Basketball', 'Protective gear', 'gearSizes', [
+  ['McDavid', 'Hex Leg Compression Sleeve', 28, 'Advanced', { gearType: 'Knee sleeve / hex pad', compressionLevel: 'Firm / Stabilizing', material: '9mm Hex closed-cell EVA + Nylon' }],
+  ['McDavid', '195 Ultralight Ankle Brace', 36, 'Pro', { gearType: 'Ankle brace', compressionLevel: 'Firm / Stabilizing', material: 'Polyester shell + Non-stretch straps' }],
+  ['Nike', 'Pro Shooter Arm Sleeve', 22, 'All levels', { gearType: 'Elbow / shooter sleeve', compressionLevel: 'Medium', material: 'Dri-FIT Elastane blend' }],
+  ['Shock Doctor', 'Pro Gel Max Mouthguard', 16, 'All levels', { gearType: 'Mouthguard', compressionLevel: 'Medium', material: 'Dual-density EVA exoskeleton' }]
+]);
+add('Basketball', 'Bags', 'bag', [
+  ['Nike', 'Hoops Elite Max Air Backpack', 80, 'Pro', { bagType: 'Ball compartment backpack', capacity: '1 ball + gear', material: 'Water-resistant 600D polyester' }],
+  ['Under Armour', 'Hustle 5.0 Basketball Pack', 55, 'Intermediate', { bagType: 'Ball compartment backpack', capacity: '1 ball + gear', material: 'UA Storm Polyester' }],
+  ['Spalding', '12-Ball Heavy Mesh Bag', 26, 'All levels', { bagType: 'Mesh multi-ball bag', capacity: '12-ball team', material: 'Heavy-duty Nylon mesh' }],
+  ['Nike', 'Brasilia Training Duffle', 48, 'All levels', { bagType: 'Team duffle', capacity: '1 ball + gear', material: '600D Polyester' }]
+]);
+add('Basketball', 'Training equipment', 'accPack', [
+  ['Wilson', 'Rolling 16-Ball Cart', 85, 'All levels', { trainingType: 'Rolling ball cart', material: 'Collapsible aluminum & Oxford canvas' }],
+  ['Spalding', 'Dual-Action Pump & Needles', 12, 'All levels', { trainingType: 'Ball pump & needles', material: 'High-impact Polymer + Steel needles' }],
+  ['SKLZ', 'Pro Quick Agility Ladder 15ft', 28, 'All levels', { trainingType: 'Agility ladder', material: 'Shatterproof PVC rungs & nylon straps' }],
+  ['Spalding', 'Pro Coach Dry-Erase Clipboard', 22, 'All levels', { trainingType: 'Coaching clipboard', material: 'Double-sided magnetic acrylic' }]
+]);
+add('Basketball', 'Accessories', 'accPack', [
+  ['Nike', 'Elite Championship Crew Socks', 18, 'All levels', { accessoryType: 'Crew socks', material: 'Dri-FIT zoned cushion knit' }],
+  ['Nike', 'Swoosh Terry Headband', 12, 'All levels', { accessoryType: 'Headband / Sweatband', material: '70% Cotton / Nylon / Rubber' }],
+  ['Court Grip', 'Traction Grip Spray 120ml', 18, 'Advanced', { accessoryType: 'Grip spray / Traction mat', material: 'Non-sticky outsole formula' }]
+]);
+
+// ============ 5. TABLE TENNIS ============
+
+add('Table Tennis', 'Bats & Blades', 'ttHandle', [
+  ['Butterfly', 'Timo Boll ALC', 189, 'Pro', { itemType: 'Custom blade only', playingStyle: 'Offensive (OFF / OFF+)', plyComposition: '5-ply wood + 2 Arylate-Carbon', material: 'Koto outer + Arylate-Carbon' }],
+  ['Butterfly', 'Viscaria ALC', 215, 'Pro', { itemType: 'Custom blade only', playingStyle: 'Offensive (OFF / OFF+)', plyComposition: '5-ply wood + 2 Arylate-Carbon', material: 'Koto + ALC' }],
+  ['Butterfly', 'Innerforce Layer ALC', 185, 'Pro', { itemType: 'Custom blade only', playingStyle: 'Offensive (OFF / OFF+)', plyComposition: '5-ply Limba + Inner ALC', material: 'Limba + Arylate-Carbon' }],
+  ['Butterfly', 'Timo Boll Platinum Bat', 69, 'Intermediate', { itemType: 'Pre-assembled bat / racket', playingStyle: 'All-round (ALL / ALL+)', plyComposition: '5-ply wood + Pan Asia rubber', material: 'Natural Hardwood' }],
+  ['Stiga', 'Cybershape Carbon', 195, 'Pro', { itemType: 'Custom blade only', playingStyle: 'Offensive (OFF / OFF+)', plyComposition: '5-ply wood + 2 Inner Carbon', material: 'Abachi core + CCF Carbon' }],
+  ['Stiga', 'Pro Carbon+', 79, 'Advanced', { itemType: 'Pre-assembled bat / racket', playingStyle: 'Offensive (OFF / OFF+)', plyComposition: '5-ply wood + 2 Carbon + S5 rubber', material: 'Balsa & Carbon composite' }],
+  ['Stiga', 'Trophy Pre-Assembled', 35, 'Beginner', { itemType: 'Pre-assembled bat / racket', playingStyle: 'All-round (ALL / ALL+)', plyComposition: '5-ply blade + Magic rubber', material: 'Selected Basswood' }],
+  ['DHS', 'Hurricane Long 5', 175, 'Pro', { itemType: 'Custom blade only', playingStyle: 'Offensive (OFF / OFF+)', plyComposition: '5-ply wood + 2 Aryl-Carbon', material: 'Limba + Ayous + ALC' }],
+  ['Donic', 'Persson Powerplay', 68, 'Advanced', { itemType: 'Pre-assembled bat / racket', playingStyle: 'All-round (ALL / ALL+)', plyComposition: '7-ply shock-absorb foil', material: 'Ayous & Anegre hardwood' }],
+  ['Donic', 'Hobby 400 Control', 22, 'Beginner', { itemType: 'Pre-assembled bat / racket', playingStyle: 'Defensive (DEF)', plyComposition: '5-ply wood + 1.5mm sponge', material: 'Poplar & Basswood' }],
+  ['Yasaka', 'Ma Lin Extra Offensive', 75, 'Advanced', { itemType: 'Custom blade only', playingStyle: 'Offensive (OFF / OFF+)', plyComposition: '5-ply walnut outer', material: 'Walnut + Scandinavian Pine' }],
+  ['Nittaku', 'Acoustic Carbon', 165, 'Pro', { itemType: 'Custom blade only', playingStyle: 'Offensive (OFF / OFF+)', plyComposition: '5-ply wood + 2 FE-Carbon', material: 'String-instrument Limba glue' }],
+  ['Joola', 'Rosskopf Classic', 58, 'Intermediate', { itemType: 'Pre-assembled bat / racket', playingStyle: 'All-round (ALL / ALL+)', plyComposition: '5-ply + Smash rubber', material: 'Selected Plywood' }]
+]);
+add('Table Tennis', 'Rubbers', 'ttRubber', [
+  ['Butterfly', 'Tenergy 05', 75, 'Pro', { rubberType: 'Inverted smooth (loop/spin)', spongeHardness: 'Medium', spongeThickness: '2.1 mm / Max', ittfApproved: 'Yes' }],
+  ['Butterfly', 'Dignics 05', 85, 'Pro', { rubberType: 'Inverted smooth (loop/spin)', spongeHardness: 'Hard', spongeThickness: '2.1 mm / Max', ittfApproved: 'Yes' }],
+  ['Butterfly', 'Rozena', 48, 'Intermediate', { rubberType: 'Inverted smooth (loop/spin)', spongeHardness: 'Medium', spongeThickness: '2.1 mm / Max', ittfApproved: 'Yes' }],
+  ['DHS', 'Hurricane 3 Neo', 38, 'Pro', { rubberType: 'Inverted smooth (loop/spin)', spongeHardness: 'Hard', spongeThickness: '2.1 mm / Max', ittfApproved: 'Yes' }],
+  ['Yasaka', 'Rakza 7', 54, 'Advanced', { rubberType: 'Inverted smooth (loop/spin)', spongeHardness: 'Medium', spongeThickness: '2.0 mm', ittfApproved: 'Yes' }],
+  ['Tibhar', 'Evolution MX-P', 58, 'Pro', { rubberType: 'Inverted smooth (loop/spin)', spongeHardness: 'Hard', spongeThickness: '2.1 mm / Max', ittfApproved: 'Yes' }],
+  ['Xiom', 'Vega Asia', 42, 'Intermediate', { rubberType: 'Inverted smooth (loop/spin)', spongeHardness: 'Medium', spongeThickness: '2.0 mm', ittfApproved: 'Yes' }],
+  ['Stiga', 'DNA Platinum M', 55, 'Advanced', { rubberType: 'Inverted smooth (loop/spin)', spongeHardness: 'Medium', spongeThickness: '2.1 mm / Max', ittfApproved: 'Yes' }],
+  ['Donic', 'Bluefire M2', 46, 'Intermediate', { rubberType: 'Inverted smooth (loop/spin)', spongeHardness: 'Medium', spongeThickness: '2.0 mm', ittfApproved: 'Yes' }]
+]);
+add('Table Tennis', 'Balls', 'ttBalls', [
+  ['Nittaku', 'Premium 3-Star 40+ Balls', 16, 'Pro', { starRating: '3-Star (Tournament)', diameter: '40+ mm (ABS seamed)', material: 'Made in Japan ABS', ittfApproved: 'Yes' }],
+  ['Butterfly', 'R40+ 3-Star Match Balls', 14, 'Pro', { starRating: '3-Star (Tournament)', diameter: '40+ mm (ABS seamed)', material: 'Precision ABS plastic', ittfApproved: 'Yes' }],
+  ['DHS', 'D40+ WTT 3-Star Balls', 11, 'Advanced', { starRating: '3-Star (Tournament)', diameter: '40+ mm (ABS seamed)', material: 'ABS Plastic', ittfApproved: 'Yes' }],
+  ['Stiga', 'Perform 40+ 3-Star Balls', 10, 'Intermediate', { starRating: '3-Star (Tournament)', diameter: '40+ mm (ABS seamed)', material: 'ABS Plastic', ittfApproved: 'Yes' }],
+  ['Joola', 'Flash 40+ Seamless Balls', 11, 'Beginner', { starRating: '3-Star (Tournament)', diameter: '40+ mm (ABS seamless)', material: 'Seamless Poly', ittfApproved: 'Yes' }],
+  ['Donic', 'Avantgarde Club Training Balls', 18, 'Beginner', { starRating: '2-Star (Club match)', diameter: '40+ mm (ABS seamed)', material: 'Durable ABS', ittfApproved: 'No' }]
+]);
+add('Table Tennis', 'Tables & Nets', 'ttTable', [
+  ['Butterfly', 'Centrefold 25 Rollaway Table', 1299, 'Pro', { equipmentType: 'Competition indoor table', topThickness: '25 mm Tournament MDF', material: 'Heavy gauge steel + Match top' }],
+  ['Stiga', 'Advantage Pro Indoor Table', 799, 'Intermediate', { equipmentType: 'Club / Folding indoor table', topThickness: '19 mm Competition MDF', material: '1.5" apron steel chassis' }],
+  ['Cornilleau', 'Performance 700 Outdoor', 1349, 'Pro', { equipmentType: 'Weatherproof outdoor table', topThickness: '8 mm MATTOP Resin laminate', material: 'Galvanized steel frame' }],
+  ['Joola', 'Inside 15mm Club Table', 599, 'Beginner', { equipmentType: 'Club / Folding indoor table', topThickness: '15 mm MDF', material: 'Powder-coated steel' }]
+]);
+add('Table Tennis', 'Tables & Nets', 'netSingle', [
+  ['Butterfly', 'Europa ITTF Tournament Net Set', 58, 'Pro', { equipmentType: 'ITTF net & post set', topThickness: 'Screw-clamp steel', material: 'Steel posts + Cotton-Nylon net' }],
+  ['Stiga', 'Premium Clipper Clip-On Net Set', 28, 'Beginner', { equipmentType: 'Retractable practice net', topThickness: 'Spring clamp', material: 'Steel clamp + Cotton net' }]
+]);
+add('Table Tennis', 'Shoes', 'shoes', [
+  ['Butterfly', 'Lezoline Rifones', 105, 'Pro', { courtType: 'Indoor non-marking gum rubber', material: 'Synthetic fiber & TPU reinforcement', cushioning: 'B-Absorber sponge' }],
+  ['Mizuno', 'Wave Medal 7', 110, 'Pro', { courtType: 'Indoor non-marking gum rubber', material: 'Synthetic leather & air mesh', cushioning: 'Mizuno Wave + XG Rubber' }],
+  ['Asics', 'Gel-Rocket 11 TT', 85, 'Intermediate', { courtType: 'Indoor non-marking gum rubber', material: 'Open breathable mesh', cushioning: 'Forefoot GEL' }],
+  ['Joola', 'Flexpro Court Shoes', 75, 'Intermediate', { courtType: 'Multi-hall synthetic floor', material: 'Mesh + Microfiber suede', cushioning: 'EVA midsole' }],
+  ['Stiga', 'Liner II Court Shoes', 62, 'Beginner', { courtType: 'Indoor non-marking gum rubber', material: 'Canvas & synthetic overlays', cushioning: 'Lightweight EVA' }]
+]);
+add('Table Tennis', 'Bags & Cases', 'bag', [
+  ['Butterfly', 'Aluminum Double Bat Hard Case', 34, 'Pro', { caseType: 'Double bat hard case', capacity: '2 bats + balls', material: 'Brushed Aluminum + EVA foam' }],
+  ['Stiga', 'Bat Wallet Single Case', 16, 'Beginner', { caseType: 'Single bat wallet', capacity: '1 bat', material: 'Padded Polyester' }],
+  ['Joola', 'Vision Square Racket Case', 24, 'Intermediate', { caseType: 'Square racket case', capacity: '2 bats + balls', material: 'Nylon Oxford' }],
+  ['Butterfly', 'Tour Pro Kit Backpack', 75, 'Advanced', { caseType: 'Team backpack / duffle', capacity: 'Tournament full kit', material: 'Ripstop Polyester' }]
+]);
+add('Table Tennis', 'Apparel', 'apparel', [
+  ['Butterfly', 'Match Pro Team Jersey', 36, 'All levels', { apparelType: 'Match Jersey', material: 'Dimple Dry-Fit Polyester', gender: 'Unisex' }],
+  ['Stiga', 'Tournament Polo Shirt', 38, 'All levels', { apparelType: 'Polo Shirt', material: 'Moisture-wicking micro-poly', gender: 'Men' }],
+  ['Donic', 'Club Competition Tee', 30, 'All levels', { apparelType: 'Match Jersey', material: 'Breathable Drilite knit', gender: 'Unisex' }],
+  ['Joola', 'Table Tennis Match Shorts', 28, 'All levels', { apparelType: 'Match Shorts', material: 'Lightweight Polyester', gender: 'Unisex' }]
+]);
+add('Table Tennis', 'Grips & Glue', 'accPack', [
+  ['Butterfly', 'Free Chack II Water Glue 90ml', 22, 'Pro', { itemKind: 'VOC-free water glue', material: 'ITTF VOC-free natural latex' }],
+  ['Donic', 'Vario Clean VOC-Free Glue 90ml', 18, 'Advanced', { itemKind: 'VOC-free water glue', material: 'Solvent-free water emulsion' }],
+  ['Butterfly', 'Grip Tape Anti-Slip', 7, 'All levels', { itemKind: 'Handle grip tape', material: 'Soft-tacky Polyurethane' }],
+  ['Tibhar', 'Rubber Protection Film Pair', 6, 'All levels', { itemKind: 'Protective rubber film', material: 'Non-adhesive Polymer sheet' }]
+]);
+add('Table Tennis', 'Accessories & Robots', 'accPack', [
+  ['Joola', 'iPong V300 Training Robot', 295, 'Advanced', { accessoryType: 'Ball training robot', material: 'ABS chassis + remote oscillation' }],
+  ['Butterfly', 'Amicus Ball Catch Net', 120, 'Advanced', { accessoryType: 'Catch net / Court barrier', material: 'Steel frame & Nylon collection net' }],
+  ['Donic', 'Edge Tape Pro Roll 5m', 8, 'All levels', { accessoryType: 'Side edge tape', material: 'Woven shock-absorbing fabric' }],
+  ['Butterfly', 'Rubber Cleaner Foam & Sponge', 15, 'All levels', { accessoryType: 'Rubber cleaner foam & sponge', material: 'Anti-static aqueous foam' }],
+  ['Stiga', 'Telescopic Ball Pickup Net', 28, 'All levels', { accessoryType: 'Ball picker / Hopper', material: 'Aluminum pole & nylon bag' }]
 ]);
 
 export const MASTER_CATALOG = items.map((i) => ({

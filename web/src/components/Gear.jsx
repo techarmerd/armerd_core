@@ -17,16 +17,15 @@ export function gearKind({ sport = '', category = '', name = '' } = {}) {
   // Non-gear categories are matched on the category alone, so e.g. "Ball bag" in Equipment stays a cone.
   const c = category.toLowerCase();
   if (c.includes('apparel')) return 'shirt';
-  if (c === 'bags' || c.endsWith(' bag')) return 'bag';
+  if (c.includes('bag') || c.includes('case')) return 'bag';
   if (c.includes('protective')) return 'shield';
-  if (c.includes('equipment')) return 'cone';
+  if (c.includes('equipment') || c.includes('hoop') || c.includes('table') || c.includes('robot')) return 'cone';
   if (c.includes('rubber')) return 'ttbat';
   if (has('shoe', 'footwear', 'boot')) return 'shoe';
-  if (has('grip', 'accessor')) return 'grip';
+  if (has('grip', 'glue', 'accessor')) return 'grip';
   if (has('string') && !has('shuttle')) return 'reel';
-  // Balls: match the word "ball(s)" (not "Pickleball"/"Basketball") and "shuttle". A "Balls & shuttles"
-  // category is a shuttle only for badminton (or when no sport is known); otherwise a ball for the sport.
-  if (c === 'pickleballs' || /\bballs?\b|shuttle/.test(t)) {
+  // Balls: match the word "ball(s)" (or Pickleballs / Basketballs) and "shuttle".
+  if (c === 'pickleballs' || c === 'basketballs' || /\bballs?\b|shuttle/.test(t)) {
     if (/shuttle/.test(name.toLowerCase()) || s === 'badminton' || (s === '' && has('shuttle'))) return 'shuttle';
     return { pickle: 'pickleball', basket: 'basketball', tt: 'ttball', squash: 'squashball', cricket: 'cricketball', volley: 'volleyball', football: 'football' }[s] || 'tennisball';
   }
@@ -36,7 +35,7 @@ export function gearKind({ sport = '', category = '', name = '' } = {}) {
 }
 
 // The hero illustration used for each sport (tiles, guides).
-export const SPORT_KIND = { Badminton: 'badminton', Pickleball: 'paddle' };
+export const SPORT_KIND = { Badminton: 'badminton', Pickleball: 'paddle', Padel: 'padel', Basketball: 'basketball', 'Table Tennis': 'ttbat' };
 
 const MAIN = 'var(--sc, #2446a8)';
 const DARK = '#15171c';
@@ -328,10 +327,10 @@ export function HeroArt() {
   return (
     <div className="hero-art" aria-hidden="true">
       <div className="ha ha1" data-sport="Badminton"><Gear kind="badminton" /></div>
-      <div className="ha ha2" data-sport="Badminton"><Gear kind="shuttle" /></div>
-      <div className="ha ha3" data-sport="Pickleball"><Gear kind="paddle" /></div>
-      <div className="ha ha4" data-sport="Pickleball"><Gear kind="pickleball" /></div>
-      <div className="ha ha5" data-sport="Badminton"><Gear kind="shoe" /></div>
+      <div className="ha ha2" data-sport="Table Tennis"><Gear kind="ttbat" /></div>
+      <div className="ha ha3" data-sport="Padel"><Gear kind="padel" /></div>
+      <div className="ha ha4" data-sport="Basketball"><Gear kind="basketball" /></div>
+      <div className="ha ha5" data-sport="Pickleball"><Gear kind="paddle" /></div>
     </div>
   );
 }
