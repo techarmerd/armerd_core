@@ -7,15 +7,50 @@ import { prisma } from './db.js';
 //   fee     = Armerd's platform fee on them
 //   net     = gross - refunds - fee
 export async function computePeriod(clubId, start, end, db = prisma) {
-  const orders = await db.order.findMany({
-    where: { clubId, channel: 'ONLINE', paymentMethod: 'CARD', status: { not: 'CANCELLED' }, createdAt: { gte: start, lt: end } },
-    select: { totalCents: true, shipCents: true, refundedCents: true, feeCents: true }
-  });
-  // the delivery fee belongs to Armerd, which runs delivery, so it isn't part of what the club is owed
-  const grossCents = orders.reduce((s, o) => s + o.totalCents - o.shipCents, 0);
-  const refundCents = orders.reduce((s, o) => s + o.refundedCents, 0);
-  const feeCents = orders.reduce((s, o) => s + o.feeCents, 0);
-  return { orders: orders.length, grossCents, refundCents, feeCents, netCents: grossCents - refundCents - feeCents };
+  const [orders, priorPayouts, postPayout, lateReturns, lateCancels, lostDisputes] = await Promise.all([
+    db.order.findMany({
+      where: {
+        clubId, channel: 'ONLINE', paymentMethod: 'CARD', createdAt: { gte: start, lt: end },
+        OR: [{ status: { not: 'CANCELLED' } }, { updatedAt: { gte: end } }]
+      },
+      select: { id: true, totalCents: true, shipCents: true, refundedCents: true, feeCents: true, status: true, updatedAt: true }
+    }),
+    db.payout.findMany({ where: { clubId, periodEnd: { lte: start } }, select: { periodStart: true, periodEnd: true } }),
+    db.payout.findFirst({ where: { clubId, periodStart: { gte: end } }, select: { id: true } }),
+    db.returnRequest.findMany({
+      where: { clubId, status: 'APPROVED', resolution: 'REFUND', decidedAt: { gte: start, lt: end }, order: { clubId, channel: 'ONLINE', paymentMethod: 'CARD', createdAt: { lt: start } } },
+      select: { refundCents: true, order: { select: { createdAt: true } } }
+    }),
+    db.order.findMany({
+      where: { clubId, channel: 'ONLINE', paymentMethod: 'CARD', status: 'CANCELLED', createdAt: { lt: start }, updatedAt: { gte: start, lt: end }, refundedCents: { gt: 0 } },
+      select: { totalCents: true, shipCents: true, feeCents: true, createdAt: true }
+    }),
+    db.dispute.findMany({ where: { clubId, status: 'LOST', resolvedAt: { gte: start, lt: end } }, select: { amountCents: true } })
+  ]);
+  const coveredPrior = (dt) => priorPayouts.some((p) => p.periodStart <= dt && p.periodEnd > dt);
+  // Orders cancelled in a later period without a payout covering [start, end) are excluded here unless later payout adjusts them
+  const liveOrders = orders.filter((o) => o.status !== 'CANCELLED' || postPayout);
+  const grossCents = liveOrders.reduce((s, o) => s + o.totalCents - o.shipCents, 0);
+  let refundCents = liveOrders.reduce((s, o) => s + (o.status === 'CANCELLED' ? 0 : o.refundedCents), 0);
+  if (postPayout) {
+    // If later payouts already deducted returns decided after `end`, don't double-count in this earlier window
+    const afterReturns = await db.returnRequest.aggregate({
+      where: { clubId, status: 'APPROVED', resolution: 'REFUND', decidedAt: { gte: end }, orderId: { in: liveOrders.map((o) => o.id) } },
+      _sum: { refundCents: true }
+    });
+    refundCents = Math.max(0, refundCents - (afterReturns._sum.refundCents || 0));
+  }
+  const lateReturnRefunds = lateReturns.filter((r) => coveredPrior(r.order.createdAt)).reduce((s, r) => s + r.refundCents, 0);
+  const lateCancelClawback = lateCancels.filter((o) => coveredPrior(o.createdAt)).reduce((s, o) => s + Math.max(0, o.totalCents - o.shipCents - o.feeCents), 0);
+  const disputeLosses = lostDisputes.reduce((s, d) => s + d.amountCents, 0);
+  refundCents += lateReturnRefunds + lateCancelClawback + disputeLosses;
+  const feeCents = liveOrders.reduce((s, o) => s + o.feeCents, 0);
+  const hasActivity = liveOrders.length > 0 || lateReturnRefunds > 0 || lateCancelClawback > 0 || disputeLosses > 0;
+  return {
+    orders: liveOrders.length, grossCents, refundCents, feeCents,
+    netCents: grossCents - refundCents - feeCents,
+    hasActivity
+  };
 }
 
 export const monthStart = (d = new Date()) => new Date(d.getFullYear(), d.getMonth(), 1);
@@ -87,6 +122,6 @@ export async function makePayout(clubId, start, end, db = prisma) {
   if (!club) return null;
   if (await db.payout.findFirst({ where: { clubId, periodStart: start, periodEnd: end } })) return null;
   const p = await computePeriod(clubId, start, end, db);
-  if (!p.orders) return null;
+  if (!p.orders && !p.hasActivity) return null;
   return db.payout.create({ data: { clubId, periodStart: start, periodEnd: end, currency: club.currency, grossCents: p.grossCents, refundCents: p.refundCents, feeCents: p.feeCents, netCents: p.netCents, status: club.payoutsHeld ? 'HELD' : 'PENDING' } });
 }

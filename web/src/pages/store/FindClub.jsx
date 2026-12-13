@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { dist } from '../../units.js';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useApi, Loading, ErrorBox, Empty } from '../../components/ui.jsx';
-import { SPORTS, COUNTRY_NAMES } from '../../format.js';
+import { SPORTS, currencySymbol } from '../../format.js';
 import { useLocation2, LocationGate } from '../../location.jsx';
 import { Gear, SPORT_KIND, ProductCard, HeroArt } from '../../components/Gear.jsx';
 
@@ -68,6 +68,9 @@ export default function Shop() {
   const active = ['sport', 'category', 'level', 'brand', 'min', 'max'].filter((k) => f[k]);
   if (!loc) return <LocationGate />;
   const landing = !f.q && active.length === 0 && !f.sort;
+  const BUDGET = { US: ['$35', 3500], GB: ['£30', 3000], CA: ['C$45', 4500], AU: ['A$50', 5000], IN: ['₹2,500', 250000] }[loc?.country || 'IN'] || ['₹2,500', 250000];
+  const activeCurrency = data?.products?.[0]?.currency || { IN: 'INR', US: 'USD', GB: 'GBP', CA: 'CAD', AU: 'AUD' }[loc?.country] || 'INR';
+  const sym = currencySymbol(activeCurrency);
 
   return (
     <>
@@ -112,7 +115,7 @@ export default function Shop() {
 
           <ProductRow title="New to the game" sub="Easy-to-play picks for beginners" query={{ level: 'Beginner', limit: 4 }} to="/store?level=Beginner" loc={loc} />
           <ProductRow title="Top-of-the-line" sub="Pro-level gear, highest price first" query={{ sort: 'price_desc', limit: 4 }} to="/store?sort=price_desc" loc={loc} />
-          <ProductRow title="Under ₹2,500" sub="Balls, grips and everyday essentials" query={{ maxPrice: 250000, sort: 'price_asc', limit: 4 }} to="/store?max=2500&sort=price_asc" loc={loc} />
+          <ProductRow title={`Under ${BUDGET[0]}`} sub="Balls, grips and everyday essentials" query={{ maxPrice: BUDGET[1], sort: 'price_asc', limit: 4 }} to={`/store?max=${BUDGET[1] / 100}&sort=price_asc`} loc={loc} />
 
           {data?.brands?.length > 0 && (
             <section className="stack">
@@ -194,7 +197,7 @@ export default function Shop() {
             <div className="chips">
               {active.map((k) => (
                 <button key={k} className="chip on" onClick={() => set({ [k]: '' })}>
-                  {k === 'min' ? `From $${f.min}` : k === 'max' ? `Up to $${f.max}` : f[k]} ✕
+                  {k === 'min' ? `From ${sym}${f.min}` : k === 'max' ? `Up to ${sym}${f.max}` : f[k]} ✕
                 </button>
               ))}
               <button className="linkbtn" onClick={() => set({ category: '', level: '', brand: '', min: '', max: '', sport: '' })}>Clear all</button>
@@ -223,11 +226,12 @@ export default function Shop() {
 // Find a specific club's own pro shop.
 export function ClubFinder() {
   const [q, setQ] = useState('');
-  const [country, setCountry] = useState('');
+  const [city, setCity] = useState('');
   const { loc } = useLocation2();
   const { data: all, error } = useApi('/store/clubs?q=' + encodeURIComponent(q) + (loc ? `&lat=${loc.lat}&lng=${loc.lng}` : ''));
-  const countries = [...new Set((all || []).map((c) => c.country).filter(Boolean))];
-  const data = all && (country ? all.filter((c) => c.country === country) : all);
+  const cities = [...new Set((all || []).map((c) => (c.city || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const activeCity = cities.includes(city) ? city : '';
+  const data = all && (activeCity ? all.filter((c) => (c.city || '').trim() === activeCity) : all);
   return (
     <>
       <section className="hero">
@@ -239,18 +243,18 @@ export function ClubFinder() {
       </section>
       <section className="stack">
         <ErrorBox error={error} />
-        {countries.length > 1 && (
+        {cities.length > 1 && (
           <div className="chips">
-            <button className={'chip ' + (country === '' ? 'on' : '')} onClick={() => setCountry('')}>All countries</button>
-            {countries.map((c) => <button key={c} className={'chip ' + (country === c ? 'on' : '')} onClick={() => setCountry(c)}>{COUNTRY_NAMES[c] || c}</button>)}
+            <button className={'chip ' + (activeCity === '' ? 'on' : '')} onClick={() => setCity('')}>All cities</button>
+            {cities.map((c) => <button key={c} className={'chip ' + (activeCity === c ? 'on' : '')} onClick={() => setCity(c)}>{c}</button>)}
           </div>
         )}
-        {!data ? <Loading /> : data.length === 0 ? <Empty>No clubs match “{q}”.</Empty> : (
+        {!data ? <Loading /> : data.length === 0 ? <Empty>No clubs match{q ? ` “${q}”` : activeCity ? ` in ${activeCity}` : ''}.</Empty> : (
           <div className="grid g3">
             {data.map((c) => (
               <Link key={c.id} to={'/store/' + c.slug} className="card pad stack" style={{ textDecoration: 'none', color: 'var(--ink)', gap: 6, opacity: c.orderable === false ? 0.6 : 1 }}>
                 <h2>{c.name}</h2>
-                <span className="muted">{c.city}{c.country ? ` · ${COUNTRY_NAMES[c.country] || c.country}` : ''}</span>
+                <span className="muted">{c.city}</span>
                 {c.addressLine && <span className="small muted">{c.addressLine}</span>}
                 <span className="small">{c.sports.join(' · ')}</span>
                 {c.distanceMi != null && <span className={'ship-badge' + (c.sameDay ? ' fast' : '')}>{c.orderable ? `${dist(c.distanceMi, c.country, c.distanceMi < 10 ? 1 : 0)} away · ${c.sameDay ? 'same-day delivery · ' : ''}free pickup` : `${dist(c.distanceMi, c.country, 0)} away · outside your area`}</span>}

@@ -7,9 +7,12 @@ import { useApi, Loading, ErrorBox, Field, useToast } from '../../components/ui.
 import { money, titleCase, optText, setCurrency } from '../../format.js';
 import { Gear } from '../../components/Gear.jsx';
 import { useLocation2, reachMessage } from '../../location.jsx';
+import { useMarketplace } from '../../marketplace.jsx';
 
 export default function ProductPage() {
   const { slug, productId } = useParams();
+  const { modules: mods = {} } = useMarketplace();
+  const locationsOn = !!mods.locations;
   const nav = useNavigate();
   const { add, cart } = useCart();
   const { data, error } = useApi(`/store/${slug}/products/${productId}`);
@@ -34,17 +37,25 @@ export default function ProductPage() {
     : null;
   const pickup = useApi(pickupQs ? `/store/pickup-options?${pickupQs}` : null);
 
-  if (error) return <ErrorBox error={error} />;
-  if (!data) return <Loading />;
-  const { product, optionNames, club } = data;
-  setCurrency(club.currency);
-  const variants = product.variants;
+  const product = data?.product;
+  const optionNames = data?.optionNames || [];
+  const club = data?.club;
+  const variants = product?.variants || [];
   const valuesFor = (name) => [...new Set(variants.map((v) => v.options[name]).filter(Boolean))];
   const matches = (opts) => variants.find((v) => optionNames.every((n) => v.options[n] === opts[n]));
   const variant = matches(pick) || (optionNames.length === 0 ? variants[0] : null);
   const available = variant?.stock ?? 0;
   const inCart = cart.lines.filter((l) => l.clubSlug === slug && l.variantId === variant?.id).reduce((s, l) => s + l.qty, 0);
-  const stringingOk = !stringOn || (str.stringName && str.tension);
+  const maxAdd = Math.min(20, Math.max(0, available - inCart));
+
+  useEffect(() => {
+    setQty((q) => Math.max(1, Math.min(Math.max(1, maxAdd), q)));
+  }, [variant?.id, maxAdd]);
+
+  if (error) return <ErrorBox error={error} />;
+  if (!data) return <Loading />;
+  setCurrency(club.currency);
+  const stringingOk = !stringOn || (str.stringName.trim().length >= 2 && str.tension.trim().length >= 1);
   // You can only order from a club near you (see reach() on the server, which enforces it at checkout).
   const canOrder = !!loc && !!reach.data?.pickupOk;
   const farMsg = reachMessage(club, reach.data);
@@ -53,7 +64,8 @@ export default function ProductPage() {
     if (!variant) return;
     add(slug, club.name, {
       variantId: variant.id, qty, name: product.name, brand: product.brand, options: optText(variant.options), priceCents: variant.priceCents,
-      stringing: stringOn ? { stringName: str.stringName, tension: str.tension, ...(str.stringVariantId && { stringVariantId: str.stringVariantId }) } : undefined,
+      maxStock: available,
+      stringing: stringOn ? { stringName: str.stringName.trim(), tension: str.tension.trim(), ...(str.stringVariantId && { stringVariantId: str.stringVariantId }) } : undefined,
       stringingCents: stringOn ? data.stringingPriceCents : 0
     });
     if (goToCart) nav('/cart'); else showToast('Added to cart');
@@ -114,7 +126,7 @@ export default function ProductPage() {
                     {reach.data?.pickupOk && !pickup.data.options.some((o) => o.club.slug === slug) && <option value={slug}>{club.name}</option>}
                     {pickup.data.options.map((o) => (
                       <option key={o.club.slug} value={o.club.slug}>
-                        {o.club.name}{o.distanceMi != null ? ` · ${dist(o.distanceMi, o.club.country)}` : ''} · {o.atPickup > 0 ? `${o.atPickup} in stock` : 'out of stock today'}
+                        {o.club.name}{o.distanceMi != null ? ` · ${dist(o.distanceMi, o.club.country)}` : ''} · {o.atPickup > 0 ? `${o.atPickup} in stock` : (locationsOn ? 'out of stock today' : 'out of stock')}
                       </option>
                     ))}
                   </select>
@@ -130,10 +142,14 @@ export default function ProductPage() {
               {stringOn && (
                 <div className="grid g2" style={{ gap: 10 }}>
                   <Field label="String">
-                    <select value={str.stringVariantId} onChange={(e) => { const s = data.strings.find((x) => x.id === e.target.value); setStr({ ...str, stringVariantId: e.target.value, stringName: s ? s.name : '' }); }}>
-                      <option value="">Choose a string</option>
-                      {data.strings.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                    </select>
+                    {data.strings.length > 0 ? (
+                      <select value={str.stringVariantId} onChange={(e) => { const s = data.strings.find((x) => x.id === e.target.value); setStr({ ...str, stringVariantId: e.target.value, stringName: s ? s.name : '' }); }}>
+                        <option value="">Choose a string</option>
+                        {data.strings.map((s) => <option key={s.id} value={s.id}>{s.name}{s.unit === 'm' ? ` (${s.stock} m)` : ''}</option>)}
+                      </select>
+                    ) : (
+                      <input value={str.stringName} placeholder="e.g. Yonex BG80 / shop recommendation" onChange={(e) => setStr({ ...str, stringVariantId: '', stringName: e.target.value })} />
+                    )}
                   </Field>
                   <Field label="Tension"><input value={str.tension} placeholder="e.g. 26 lbs" onChange={(e) => setStr({ ...str, tension: e.target.value })} /></Field>
                   <span className="small muted" style={{ gridColumn: '1 / -1' }}>Strung racquets can’t be returned.</span>
@@ -145,7 +161,7 @@ export default function ProductPage() {
             <div className="row" style={{ gap: 6 }}>
               <button className="qty" aria-label="Decrease" onClick={() => setQty(Math.max(1, qty - 1))}>−</button>
               <span className="mono" aria-live="polite">{qty}</span>
-              <button className="qty" aria-label="Increase" onClick={() => setQty(Math.min(available - inCart, qty + 1))}>+</button>
+              <button className="qty" aria-label="Increase" onClick={() => setQty(Math.min(20, Math.max(1, available - inCart), qty + 1))}>+</button>
             </div>
             <button className="btn primary big" style={{ flex: 1 }} disabled={!canOrder || !variant || available - inCart < qty || !stringingOk} onClick={() => addToCart(false)}>Add to cart</button>
             <button className="btn big" disabled={!canOrder || !variant || available - inCart < qty || !stringingOk} onClick={() => addToCart(true)}>Buy now</button>
@@ -163,7 +179,7 @@ export default function ProductPage() {
               <div>{specs.map(([label, val]) => <div key={label} className="kv"><span className="muted">{label}</span><span>{val}</span></div>)}</div>
             );
           })()}
-          <span className="small muted">Returns within {club.returnWindowDays} days if unused. Pickup is free. Same-day delivery is {money(club.shipFeeCents)} within {club.deliveryRadiusMi} miles of the club.</span>
+          <span className="small muted">Returns within {club.returnWindowDays} days if unused. Pickup is free. Same-day delivery is {money(club.shipFeeCents)} within {dist(club.deliveryRadiusMi, club.country)} of the club.</span>
         </div>
       </div>
       </div>

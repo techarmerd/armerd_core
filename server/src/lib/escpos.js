@@ -58,7 +58,7 @@ class Receipt {
 
 const fmtMoney = (cents, currency) => ascii(new Intl.NumberFormat('en-IN', { style: 'currency', currency, currencyDisplay: 'code' }).format((cents || 0) / 100)).replace(/\s+/g, ' ');
 const fmtWhen = (d, tz) => ascii(new Intl.DateTimeFormat('en-GB', { timeZone: tz || 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(d)));
-const title = (s) => String(s || '').toLowerCase().replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
+const title = (s) => (s === 'UPI' ? 'UPI' : String(s || '').toLowerCase().replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase()));
 
 function receiptDoc(r, d, m) {
   const { club, order: o, totals: t } = d;
@@ -72,7 +72,9 @@ function receiptDoc(r, d, m) {
   r.rule().cols('Subtotal', m(t.subtotalCents));
   if (t.discountCents > 0) r.cols(`Discount${t.discountLabel ? ' (' + t.discountLabel + ')' : ''}`, '-' + m(t.discountCents));
   if (t.shipCents > 0) r.cols('Delivery', m(t.shipCents));
-  r.cols('Tax', m(t.taxCents)).cols('TOTAL', m(t.totalCents), { bold: true }).rule();
+  r.cols('Tax', m(t.taxCents));
+  if (t.storeCreditCents > 0) r.cols('Store credit', '-' + m(t.storeCreditCents));
+  r.cols('TOTAL', m(t.totalCents), { bold: true }).rule();
   for (const p of t.payments) r.cols(`${t.paymentStatus === 'PAID' ? 'Paid by' : 'To pay by'} ${title(p.method)}`, m(p.cents));
   if (t.refundedCents > 0) r.cols('Refunded', '-' + m(t.refundedCents));
   r.rule().line(`Thank you for shopping at ${club.name}`, { align: 'center' });

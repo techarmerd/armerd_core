@@ -32,7 +32,7 @@ export default function CashUp() {
         <Kpi label="Cash sales today" value={m(d.cashSales)} note={`${d.orders} in-store sales`} />
         <Kpi label="Cash refunded" value={m(d.cashRefunds)} note="Handed back from the till" />
         <Kpi label="Card takings" value={m(d.cardCents)} note="Net of card refunds" />
-        <Kpi label="Charged to accounts" value={m(d.accountSales)} note="Not cash or card" />
+        <Kpi label="UPI takings" value={m(d.upiCents || 0)} note="Net of UPI refunds" />
       </div>
       {d.closed ? (
         <section className="card pad stack" style={{ maxWidth: 560 }}>

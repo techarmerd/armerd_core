@@ -1,17 +1,19 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { api, post, del } from '../../api.js';
+import { api, post, del, setToken } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { COUNTRIES } from '../../location.jsx';
 import { useApi, Loading, ErrorBox, Field, useAction, useToast, Pill, StatusPill } from '../../components/ui.jsx';
 import { PasswordField } from '../auth/Login.jsx';
 import { Tabs } from '../admin/adminKit.jsx';
 import { money, when, titleCase, setCurrency } from '../../format.js';
-
-const TABS = [['profile', 'Profile'], ['security', 'Password'], ['addresses', 'Addresses'], ['notifications', 'Notifications'], ['clubs', 'Clubs & membership']];
+import { useMarketplace } from '../../marketplace.jsx';
 
 export default function Account() {
   const { user } = useAuth();
+  const { modules: mods = {} } = useMarketplace();
+  const membersOn = !!mods.members;
+  const TABS = [['profile', 'Profile'], ['security', 'Password'], ['addresses', 'Addresses'], ['notifications', 'Notifications'], ['clubs', membersOn ? 'Clubs & membership' : 'Clubs']];
   const [params, setParams] = useSearchParams();
   const tab = TABS.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'profile';
   return (
@@ -50,7 +52,7 @@ function Profile() {
         <Field label="New email"><input type="email" autoComplete="email" value={mail.email} onChange={(e) => setMail({ ...mail, email: e.target.value })} /></Field>
         <PasswordField label="Your password" autoComplete="current-password" value={mail.password} onChange={(e) => setMail({ ...mail, password: e.target.value })} />
         <ErrorBox error={email.error} />
-        <button className="btn" style={{ alignSelf: 'flex-start' }} disabled={email.busy || !mail.email || !mail.password} onClick={() => email.run(async () => { await post('/me/email', mail); setMail({ email: '', password: '' }); await refresh(); showToast('Email updated'); })}>Change email</button>
+        <button className="btn" style={{ alignSelf: 'flex-start' }} disabled={email.busy || !mail.email || !mail.password} onClick={() => email.run(async () => { const r = await post('/me/email', mail); if (r?.token) setToken(r.token); setMail({ email: '', password: '' }); await refresh(); showToast('Email updated'); })}>Change email</button>
       </section>
       {toast}
     </>
@@ -71,14 +73,14 @@ function Security() {
       <PasswordField label="New password again" autoComplete="new-password" value={f.again} onChange={(e) => setF({ ...f, again: e.target.value })} />
       {mismatch && <span className="small" style={{ color: 'var(--warn-ink)' }}>The two new passwords don’t match.</span>}
       <ErrorBox error={act.error} />
-      <button className="btn primary" style={{ alignSelf: 'flex-start' }} disabled={act.busy || !f.currentPassword || f.newPassword.length < 8 || f.newPassword !== f.again} onClick={() => act.run(async () => { await post('/me/password', { currentPassword: f.currentPassword, newPassword: f.newPassword }); setF({ currentPassword: '', newPassword: '', again: '' }); showToast('Password changed'); })}>Change password</button>
+      <button className="btn primary" style={{ alignSelf: 'flex-start' }} disabled={act.busy || !f.currentPassword || f.newPassword.length < 8 || f.newPassword !== f.again} onClick={() => act.run(async () => { const r = await post('/me/password', { currentPassword: f.currentPassword, newPassword: f.newPassword }); if (r?.token) setToken(r.token); setF({ currentPassword: '', newPassword: '', again: '' }); showToast('Password changed'); })}>Change password</button>
       {toast}
     </section>
   );
 }
 
 // ---------------------------------------------------------------- addresses
-const BLANK = { label: 'Home', line1: '', city: '', postcode: '', country: 'US', isDefault: false };
+const BLANK = { label: 'Home', line1: '', city: '', postcode: '', country: (/^en-(US|GB|CA|AU)/i.test(navigator.language || '') ? navigator.language.slice(3, 5).toUpperCase() : 'IN'), isDefault: false };
 function Addresses() {
   const { data, error, reload } = useApi('/me/addresses');
   const [form, setForm] = useState(null); // null | {id?, ...fields}
@@ -155,6 +157,8 @@ function Notifications() {
 const FAVORITE_LIMIT = 5;
 function Clubs() {
   const { refresh } = useAuth();
+  const { modules: mods = {} } = useMarketplace();
+  const membersOn = !!mods.members;
   const { data, error, reload } = useApi('/me/memberships');
   const clubs = useApi('/store/clubs');
   const [form, setForm] = useState({ slug: '', memberNo: '', lastName: '' });
@@ -212,8 +216,9 @@ function Clubs() {
       <div className="grid g2">
         {data.memberships.map((m) => (setCurrency(m.club.currency),
           <section key={m.id} className="card pad stack">
-            <div className="spread"><h2>{m.club.name}</h2>{m.isMember ? <Pill tone="lime">Member {m.memberNo}</Pill> : <Pill>Guest</Pill>}</div>
-            {m.isMember && (
+            <div className="spread"><h2>{m.club.name}</h2>{membersOn && (m.isMember ? <Pill tone="lime">Member {m.memberNo}</Pill> : <Pill>Guest</Pill>)}</div>
+            {!membersOn && m.storeCreditCents > 0 && <div className="kv"><span>Store credit</span><span>{money(m.storeCreditCents)}</span></div>}
+            {membersOn && m.isMember && (
               <>
                 <div className="kv"><span>Balance on account</span><strong>{money(m.balanceCents)}</strong></div>
                 <div className="kv"><span>Available to charge</span><span>{money(Math.max(0, m.limitCents - m.balanceCents))}</span></div>
@@ -233,17 +238,19 @@ function Clubs() {
           </section>
         ))}
       </div>
-      <section className="card pad stack" style={{ maxWidth: 640 }}>
-        <h2>Link a club membership</h2>
-        <span className="muted small">Use the member number from your club card. Linking lets you charge purchases to your account.</span>
-        <div className="grid g3" style={{ gap: 10 }}>
-          <Field label="Club"><select value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })}><option value="">Choose</option>{(clubs.data || []).map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}</select></Field>
-          <Field label="Member number"><input value={form.memberNo} onChange={(e) => setForm({ ...form, memberNo: e.target.value })} /></Field>
-          <Field label="Last name"><input value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} /></Field>
-        </div>
-        <ErrorBox error={act.error} />
-        <button className="btn primary" style={{ alignSelf: 'flex-start' }} disabled={act.busy || !form.slug || !form.memberNo || !form.lastName} onClick={link}>Link membership</button>
-      </section>
+      {membersOn && (
+        <section className="card pad stack" style={{ maxWidth: 640 }}>
+          <h2>Link a club membership</h2>
+          <span className="muted small">Use the member number from your club card. Linking lets you charge purchases to your account.</span>
+          <div className="grid g3" style={{ gap: 10 }}>
+            <Field label="Club"><select value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })}><option value="">Choose</option>{(clubs.data || []).map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}</select></Field>
+            <Field label="Member number"><input value={form.memberNo} onChange={(e) => setForm({ ...form, memberNo: e.target.value })} /></Field>
+            <Field label="Last name"><input value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} /></Field>
+          </div>
+          <ErrorBox error={act.error} />
+          <button className="btn primary" style={{ alignSelf: 'flex-start' }} disabled={act.busy || !form.slug || !form.memberNo || !form.lastName} onClick={link}>Link membership</button>
+        </section>
+      )}
     </>
   );
 }

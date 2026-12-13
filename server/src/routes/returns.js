@@ -2,9 +2,9 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/db.js';
 import { parse, notFound, badRequest } from '../lib/http.js';
-import { roles, actorName } from '../lib/auth.js';
+import { roles, actorName, staffVenueLocationId } from '../lib/auth.js';
 import { audit } from '../lib/audit.js';
-import { defaultLocationId, move } from '../lib/stock.js';
+import { defaultLocationId, requireClubLocation, move } from '../lib/stock.js';
 import { payments } from '../lib/payments.js';
 import { notify } from '../lib/notify.js';
 import { notifyUser } from '../lib/notifyUser.js';
@@ -15,8 +15,16 @@ const r = Router({ mergeParams: true });
 const manage = roles('OWNER', 'STAFF');
 
 const returnInclude = {
-  lines: { include: { orderLine: { include: { variant: { select: { sku: true, costCents: true } } } } } },
-  order: { select: { id: true, seq: true, paymentMethod: true, paymentStatus: true, customerName: true, membershipId: true, paymentRef: true, totalCents: true, refundedCents: true, customer: { select: { name: true, email: true, phone: true } } } }
+  lines: { include: { orderLine: { include: { variant: { select: { sku: true, costCents: true, isService: true } } } } } },
+  order: {
+    select: {
+      id: true, seq: true, channel: true, locationId: true, paymentMethod: true, paymentStatus: true,
+      customerId: true, customerName: true, membershipId: true, paymentRef: true,
+      subtotalCents: true, taxCents: true, discountCents: true, shipCents: true, totalCents: true,
+      storeCreditCents: true, refundedCents: true, payments: true, refundLog: true,
+      customer: { select: { name: true, email: true, phone: true } }
+    }
+  }
 };
 const present = (x) => ({ ...x, number: returnNo(x.seq), orderNumber: orderNo(x.order.seq) });
 
@@ -59,12 +67,29 @@ r.post('/returns/:id/decide', manage, async (req, res) => {
     return res.json({ ok: true });
   }
 
+  if (body.approve && body.condition === 'RESELLABLE' && body.resolution === 'NONE') {
+    throw badRequest('No refund is locked for resellable items. Choose Refund, Store credit, or Exchange.');
+  }
   if (body.resolution === 'STORE_CREDIT' && !ret.order.membershipId) throw badRequest('Store credit needs a club account; choose a refund instead');
   const goods = ret.lines.reduce((s, l) => s + l.qty * l.orderLine.unitCents, 0);
-  const refundCents = ['REFUND', 'STORE_CREDIT'].includes(body.resolution) ? goods + taxFor(goods, req.club.taxRateBps) : 0;
-  const locationId = await defaultLocationId(req.club.id);
+  const ord = ret.order;
+  const discountShare = ord.subtotalCents ? (ord.discountCents * goods) / ord.subtotalCents : 0;
+  const taxable = ord.subtotalCents - ord.discountCents;
+  const taxShare = taxable > 0 ? (ord.taxCents * (goods - discountShare)) / taxable : 0;
+  const remaining = Math.max(0, ord.totalCents - ord.refundedCents);
+  const refundCents = ['REFUND', 'STORE_CREDIT'].includes(body.resolution) ? Math.min(remaining, Math.round(goods - discountShare + taxShare)) : 0;
+  if (['REFUND', 'STORE_CREDIT'].includes(body.resolution) && refundCents <= 0) throw badRequest('Nothing left to refund on this order.');
+  const locationId = ord.locationId || (await defaultLocationId(req.club.id));
 
   await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'return:' + ret.id}))`;
+    const curRet = await tx.returnRequest.findUnique({ where: { id: ret.id } });
+    if (['APPROVED', 'REJECTED'].includes(curRet.status)) throw badRequest('This return has already been decided');
+    const curOrder = await tx.order.findUnique({ where: { id: ret.orderId } });
+    const curRemaining = Math.max(0, curOrder.totalCents - curOrder.refundedCents);
+    const actualRefund = ['REFUND', 'STORE_CREDIT'].includes(body.resolution) ? Math.min(curRemaining, refundCents) : 0;
+    if (['REFUND', 'STORE_CREDIT'].includes(body.resolution) && actualRefund <= 0) throw badRequest('Nothing left to refund on this order.');
+
     for (const l of ret.lines) {
       const variantId = l.orderLine.variantId;
       await move(tx, { clubId: req.club.id, variantId, locationId, qty: l.qty, reason: 'RETURN', ref, note: body.condition, userId: req.user.id });
@@ -80,22 +105,55 @@ r.post('/returns/:id/decide', manage, async (req, res) => {
         });
       }
     }
-    if (body.resolution === 'REFUND' && refundCents > 0) {
-      if (ret.order.paymentMethod === 'ACCOUNT' && ret.order.membershipId) {
-        await tx.accountEntry.create({ data: { membershipId: ret.order.membershipId, amountCents: -refundCents, description: 'Refund ' + ref, orderId: ret.orderId } });
-        await tx.membership.update({ where: { id: ret.order.membershipId }, data: { balanceCents: { decrement: refundCents } } });
-      } else if (ret.order.paymentStatus === 'PAID') {
-        await payments.refund({ paymentRef: ret.order.paymentRef, amountCents: refundCents });
+    if (body.resolution === 'REFUND' && actualRefund > 0) {
+      const paidNonCredit = Math.max(0, curOrder.totalCents - (curOrder.storeCreditCents || 0));
+      const log = Array.isArray(curOrder.refundLog) ? curOrder.refundLog : [];
+      const prevNonCredit = log.reduce((s, e) => s + ((e.cashCents || 0) + (e.cardCents || 0) + (e.upiCents || 0) + (e.accountCents || 0)), 0);
+      const nonCreditShare = Math.min(actualRefund, Math.max(0, paidNonCredit - prevNonCredit));
+      const creditShare = actualRefund - nonCreditShare;
+
+      let cashCents = 0, cardCents = 0, upiCents = 0, accountCents = 0;
+      if (nonCreditShare > 0 && ['PAID', 'PARTIALLY_REFUNDED'].includes(curOrder.paymentStatus)) {
+        const parts = Array.isArray(curOrder.payments) && curOrder.payments.length ? curOrder.payments : [{ method: curOrder.paymentMethod, cents: paidNonCredit }];
+        const partsTotal = parts.reduce((s, p) => s + p.cents, 0) || 1;
+        let alloc = 0;
+        for (const [i, p] of parts.entries()) {
+          const share = i === parts.length - 1 ? nonCreditShare - alloc : Math.round((nonCreditShare * p.cents) / partsTotal);
+          alloc += share;
+          if (share <= 0) continue;
+          if (p.method === 'ACCOUNT' && curOrder.membershipId) {
+            await tx.accountEntry.create({ data: { membershipId: curOrder.membershipId, amountCents: -share, description: 'Refund ' + ref, orderId: curOrder.id } });
+            await tx.membership.update({ where: { id: curOrder.membershipId }, data: { balanceCents: { decrement: share } } });
+            accountCents += share;
+          } else if (p.method === 'CARD') {
+            await payments.refund({ paymentRef: curOrder.paymentRef, amountCents: share });
+            cardCents += share;
+          } else if (p.method === 'CASH') {
+            cashCents += share;
+          } else if (p.method === 'UPI') {
+            upiCents += share;
+          }
+        }
       }
-      const refunded = ret.order.refundedCents + refundCents;
-      await tx.order.update({ where: { id: ret.orderId }, data: { refundedCents: refunded, paymentStatus: refunded >= ret.order.totalCents ? 'REFUNDED' : 'PARTIALLY_REFUNDED' } });
+      if (creditShare > 0 && curOrder.membershipId) {
+        await tx.membership.update({ where: { id: curOrder.membershipId }, data: { storeCreditCents: { increment: creditShare } } });
+      }
+      const refunded = curOrder.refundedCents + actualRefund;
+      await tx.order.update({
+        where: { id: curOrder.id },
+        data: {
+          refundedCents: refunded,
+          paymentStatus: refunded >= curOrder.totalCents ? 'REFUNDED' : 'PARTIALLY_REFUNDED',
+          refundLog: [...log, { lines: ret.lines.map((l) => ({ lineId: l.orderLineId, qty: l.qty })), cents: actualRefund, cashCents, cardCents, upiCents, accountCents, storeCreditCents: creditShare, reason: ref, restock: body.condition !== 'DAMAGED' && body.condition !== 'DEFECTIVE', at: new Date().toISOString() }]
+        }
+      });
     }
-    if (body.resolution === 'STORE_CREDIT' && ret.order.membershipId) {
-      await tx.membership.update({ where: { id: ret.order.membershipId }, data: { storeCreditCents: { increment: refundCents } } });
+    if (body.resolution === 'STORE_CREDIT' && curOrder.membershipId) {
+      await tx.membership.update({ where: { id: curOrder.membershipId }, data: { storeCreditCents: { increment: actualRefund } } });
     }
-    await tx.returnRequest.update({ where: { id: ret.id }, data: { status: 'APPROVED', condition: body.condition, resolution: body.resolution, refundCents, decidedAt: new Date(), note: body.note ?? ret.note } });
-    const money = refundCents ? ` · $${(refundCents / 100).toFixed(2)} ${body.resolution === 'REFUND' ? 'refunded' : 'store credit'}` : '';
-    await event(tx, ret.orderId, `Return ${ref} approved (${body.resolution.toLowerCase().replace('_', ' ')})${money}`, req.actorKind, actorName(req));
+    await tx.returnRequest.update({ where: { id: ret.id }, data: { status: 'APPROVED', condition: body.condition, resolution: body.resolution, refundCents: actualRefund, decidedAt: new Date(), note: body.note ?? ret.note } });
+    const moneyFmt = actualRefund ? ` · ${new Intl.NumberFormat('en-US', { style: 'currency', currency: req.club.currency }).format(actualRefund / 100)} ${body.resolution === 'REFUND' ? 'refunded' : 'store credit'}` : '';
+    await event(tx, ret.orderId, `Return ${ref} approved (${body.resolution.toLowerCase().replace('_', ' ')})${moneyFmt}`, req.actorKind, actorName(req));
   });
   await notifyUser(ret.order.customerId, { kind: 'return', title: `Return ${ref} was approved`, body: body.resolution === 'REFUND' ? 'Your refund is on its way.' : body.resolution === 'STORE_CREDIT' ? 'Store credit was added to your club account.' : body.resolution === 'EXCHANGE' ? 'The club will arrange your exchange.' : null, link: '/me/orders/' + ret.orderId });
   await audit(req, { clubId: req.club.id, action: 'return.approved', target: ref, data: { condition: body.condition, resolution: body.resolution, refundCents } });
@@ -120,7 +178,7 @@ r.post('/damages', manage, async (req, res) => {
   }), req.body);
   const v = await prisma.variant.findFirst({ where: { id: body.variantId, clubId: req.club.id } });
   if (!v) throw notFound('Variant not found');
-  const locationId = body.locationId || (await defaultLocationId(req.club.id));
+  const locationId = await requireClubLocation(req.club.id, body.locationId, prisma, staffVenueLocationId(req));
   const log = await prisma.$transaction(async (tx) => {
     await move(tx, { clubId: req.club.id, variantId: v.id, locationId, qty: -body.qty, reason: 'DAMAGE', note: body.cause, userId: req.user.id });
     return tx.damageLog.create({ data: { clubId: req.club.id, variantId: v.id, qty: body.qty, cause: body.cause, outcome: body.outcome, costCents: (v.costCents || 0) * body.qty, userId: req.user.id } });

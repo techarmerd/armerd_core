@@ -16,7 +16,7 @@ This repository is the full application:
 
 ## Run it locally
 
-You need Node 20.6+ and Docker (for Postgres).
+You need Node 22.x and Docker (for Postgres).
 
 ```bash
 cp server/.env.example server/.env
@@ -43,7 +43,7 @@ Every account uses the password `armerd123`.
 | `owner@riverside.test` | Riverside Racquet Club back office, POS, stringing, returns, members |
 | `manager@riverside.test`, `stringer@riverside.test` | Same club as **front desk**: POS, orders, stringing, returns, stock and members, but no settings, team, purchasing, billing or cost prices |
 | `anika@player.test` | Player and member M-1042: charge to account, an order ready for pickup, a return in progress |
-| `mei@player.test` | Member with a strung racquet order being picked |
+| `mei@player.test` | Member with a strung racquet order being picked and an open account statement |
 | `jordan@player.test` | Guest player with a shipping order |
 | `owner@eastgate.test` | A club waiting for go-live review |
 | `owner@summit.test` | A club still onboarding |

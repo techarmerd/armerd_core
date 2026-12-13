@@ -34,10 +34,10 @@ export default function VendorPortal() {
               {data.lines.map((l) => (
                 <div className="kv" key={l.id}>
                   <span>{l.qtyOrdered} × {l.name}</span>
-                  <span>{money(l.qtyOrdered * l.costCents)}</span>
+                  <span>{money(l.qtyOrdered * l.costCents, data.club.currency)}</span>
                 </div>
               ))}
-              <div className="kv"><strong>Total</strong><strong>{money(data.totalCostCents)}</strong></div>
+              <div className="kv"><strong>Total</strong><strong>{money(data.totalCostCents, data.club.currency)}</strong></div>
             </div>
             <ErrorBox error={act.error} />
             {data.status === 'SENT' && (

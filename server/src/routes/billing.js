@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/db.js';
 import { parse, notFound, badRequest } from '../lib/http.js';
 import { requireModule } from '../lib/features.js';
-import { roles } from '../lib/auth.js';
+import { roles, isOwner, staffVenueLocationId } from '../lib/auth.js';
 import { audit } from '../lib/audit.js';
 import { stockFor } from '../lib/stock.js';
 import { presentOrder, orderInclude } from '../lib/orders.js';
@@ -67,14 +67,22 @@ r.patch('/members/:id', membersOnly, ownerOnly, async (req, res) => {
 // Records money received against a member account (card on file, cash at desk, bank transfer).
 r.post('/members/:id/payments', membersOnly, async (req, res) => {
   const b = parse(z.object({ amountCents: z.number().int().positive(), method: z.enum(['CARD', 'CASH', 'TRANSFER']) }), req.body);
-  const m = await prisma.membership.findFirst({ where: { id: req.params.id, clubId: req.club.id } });
-  if (!m) throw notFound('Member not found');
-  if (b.amountCents > m.balanceCents) throw badRequest('That is more than the account owes');
-  await prisma.$transaction([
-    prisma.accountEntry.create({ data: { membershipId: m.id, amountCents: -b.amountCents, description: 'Payment · ' + b.method.toLowerCase() } }),
-    prisma.membership.update({ where: { id: m.id }, data: { balanceCents: { decrement: b.amountCents } } }),
-    prisma.statement.updateMany({ where: { membershipId: m.id, status: 'OPEN', totalCents: { lte: b.amountCents } }, data: { status: 'PAID' } })
-  ]);
+  const m = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'member:' + req.params.id}))`;
+    const member = await tx.membership.findFirst({ where: { id: req.params.id, clubId: req.club.id } });
+    if (!member) throw notFound('Member not found');
+    if (b.amountCents > member.balanceCents) throw badRequest('That is more than the account owes');
+    await tx.accountEntry.create({ data: { membershipId: member.id, amountCents: -b.amountCents, description: 'Payment · ' + b.method.toLowerCase() } });
+    await tx.membership.update({ where: { id: member.id }, data: { balanceCents: { decrement: b.amountCents } } });
+    const open = await tx.statement.findMany({ where: { membershipId: member.id, status: 'OPEN' }, orderBy: { createdAt: 'asc' } });
+    let rem = b.amountCents;
+    for (const st of open) {
+      if (rem < st.totalCents) break;
+      await tx.statement.update({ where: { id: st.id }, data: { status: 'PAID' } });
+      rem -= st.totalCents;
+    }
+    return member;
+  });
   await audit(req, { clubId: req.club.id, action: 'member.payment', target: m.memberNo, data: b });
   res.json({ ok: true });
 });
@@ -105,16 +113,20 @@ r.get('/statements', membersOnly, async (req, res) => {
 // ---------- Dashboard ----------
 r.get('/dashboard', async (req, res) => {
   const clubId = req.club.id;
+  const owner = isOwner(req);
+  const staffLocId = staffVenueLocationId(req);
   const startToday = new Date(); startToday.setHours(0, 0, 0, 0);
   const start7 = new Date(startToday); start7.setDate(start7.getDate() - 6);
 
-  const [recent7, openOnline, stringing, variants, recent, returnsOpen] = await Promise.all([
+  const [recent7, openOnline, stringing, variants, recent, returnsOpen, venueCount, stock] = await Promise.all([
     prisma.order.findMany({ where: { clubId, createdAt: { gte: start7 }, status: { not: 'CANCELLED' } }, select: { createdAt: true, totalCents: true, channel: true, paymentMethod: true } }),
     prisma.order.count({ where: { clubId, channel: 'ONLINE', status: { in: ['NEW', 'PICKING', 'READY'] } } }),
     prisma.stringJob.groupBy({ by: ['status'], where: { clubId, status: { not: 'COLLECTED' } }, _count: { _all: true } }),
     prisma.variant.findMany({ where: { clubId, isService: false, product: { archived: false } }, include: { product: { select: { name: true } } } }),
     prisma.order.findMany({ where: { clubId }, orderBy: { createdAt: 'desc' }, take: 8, include: orderInclude }),
-    prisma.returnRequest.count({ where: { clubId, status: { in: ['REQUESTED', 'RECEIVED'] } } })
+    prisma.returnRequest.count({ where: { clubId, status: { in: ['REQUESTED', 'RECEIVED'] } } }),
+    owner ? prisma.venue.count({ where: { clubId } }) : Promise.resolve(undefined),
+    stockFor(clubId, undefined, prisma, staffLocId)
   ]);
 
   const days = [];
@@ -129,7 +141,6 @@ r.get('/dashboard', async (req, res) => {
     if (day) day[key] += o.totalCents;
     if (o.createdAt >= startToday) { today.total += o.totalCents; today[key] += o.totalCents; today.count++; }
   }
-  const stock = await stockFor(clubId, variants.map((v) => v.id));
   const low = variants
     .map((v) => ({ id: v.id, productId: v.productId, name: v.product.name, options: v.options, sku: v.sku, unit: v.unit, stock: stock[v.id]?.total ?? 0, reorderPoint: v.reorderPoint }))
     .filter((v) => v.stock <= v.reorderPoint)
@@ -137,6 +148,7 @@ r.get('/dashboard', async (req, res) => {
 
   res.json({
     today, days, openOnline, returnsOpen,
+    ...(owner ? { venueCount } : {}),
     stringing: Object.fromEntries(stringing.map((s) => [s.status, s._count._all])),
     lowStock: low.slice(0, 8), lowStockCount: low.length,
     recent: recent.map(presentOrder)

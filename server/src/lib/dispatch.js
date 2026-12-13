@@ -70,8 +70,8 @@ export function stopsFor(deliveries) {
   return stops;
 }
 
-async function marketFor(country) {
-  return (await prisma.market.findUnique({ where: { code: country } })) || { code: country, riderBaseCents: 4000, riderPerMileCents: 1000, currency: 'INR' };
+async function marketFor(country, db = prisma) {
+  return (await db.market.findUnique({ where: { code: country } })) || { code: country, riderBaseCents: 4000, riderPerMileCents: 1000, currency: 'INR' };
 }
 
 // Everything a batch stores, worked out from its deliveries.
@@ -131,88 +131,94 @@ export async function markReady(orderId) {
   return d.id;
 }
 
-async function loadBatchDeliveries(batchId) {
-  return prisma.delivery.findMany({ where: { batchId }, include: withClub });
+async function loadBatchDeliveries(batchId, db = prisma) {
+  return db.delivery.findMany({ where: { batchId }, include: withClub });
 }
 
 // Re-work a batch's stops and numbers after its deliveries changed. An empty batch is cancelled.
-export async function refreshBatch(batchId) {
-  const batch = await prisma.deliveryBatch.findUnique({ where: { id: batchId } });
+export async function refreshBatch(batchId, db = prisma) {
+  const batch = await db.deliveryBatch.findUnique({ where: { id: batchId } });
   if (!batch) return null;
-  const all = await loadBatchDeliveries(batchId);
+  const all = await loadBatchDeliveries(batchId, db);
   const live = all.filter((d) => !['CANCELLED', 'FAILED'].includes(d.status));
-  const market = await marketFor(batch.country);
-  if (!live.length) return prisma.deliveryBatch.update({ where: { id: batchId }, data: { status: all.some((d) => d.status === 'FAILED') ? 'DONE' : 'CANCELLED', stops: [], completedAt: new Date() } });
+  const market = await marketFor(batch.country, db);
+  if (!live.length) {
+    const anyDone = all.some((d) => d.status === 'FAILED') && (batch.startedAt != null || all.some((d) => d.pickedUpAt != null));
+    return db.deliveryBatch.update({ where: { id: batchId }, data: { status: anyDone ? 'DONE' : 'CANCELLED', stops: [], completedAt: new Date() } });
+  }
   const open = live.filter((d) => d.status !== 'DELIVERED');
-  if (!open.length) return prisma.deliveryBatch.update({ where: { id: batchId }, data: { status: 'DONE', completedAt: new Date() } });
+  if (!open.length) return db.deliveryBatch.update({ where: { id: batchId }, data: { status: 'DONE', completedAt: new Date() } });
   // numbers describe the whole trip; stops only what's left to do
   const whole = describeBatch(open, market);
   // once the first parcel is picked up the trip's miles and pay are fixed; only the remaining stops change
   const started = live.some((d) => ['PICKED_UP', 'DELIVERED'].includes(d.status));
-  return prisma.deliveryBatch.update({ where: { id: batchId }, data: started ? { stops: whole.stops } : whole });
+  return db.deliveryBatch.update({ where: { id: batchId }, data: started ? { stops: whole.stops } : whole });
 }
 
-// Group READY deliveries that aren't on a trip yet. Existing trips that haven't started picking up
-// absorb a delivery first (cheapest detour wins); the rest form new trips greedily, oldest first.
+// Group READY deliveries that aren't on a trip yet. Serialized per country so concurrent dispatches never duplicate batches.
 export async function dispatchCountry(country, { rebuild = false } = {}) {
   const S = await getSettings();
-  const market = await marketFor(country);
-  if (rebuild) {
-    const openBatches = await prisma.deliveryBatch.findMany({ where: { country, status: 'OPEN' }, select: { id: true } });
-    for (const b of openBatches) {
-      await prisma.delivery.updateMany({ where: { batchId: b.id }, data: { batchId: null, status: 'READY' } });
-      await prisma.deliveryBatch.update({ where: { id: b.id }, data: { status: 'CANCELLED', stops: [] } });
+  const notifications = [];
+  const res = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'dispatch:' + country}))`;
+    const market = await marketFor(country, tx);
+    if (rebuild) {
+      const openBatches = await tx.deliveryBatch.findMany({ where: { country, status: 'OPEN' }, select: { id: true } });
+      for (const b of openBatches) {
+        await tx.delivery.updateMany({ where: { batchId: b.id }, data: { batchId: null, status: 'READY' } });
+        await tx.deliveryBatch.update({ where: { id: b.id }, data: { status: 'CANCELLED', stops: [] } });
+      }
     }
-  }
-  const pending = await prisma.delivery.findMany({ where: { country, status: 'READY', batchId: null }, include: withClub, orderBy: { readyAt: 'asc' } });
-  if (!pending.length) return { placed: 0, newBatches: 0 };
+    const pending = await tx.delivery.findMany({ where: { country, status: 'READY', batchId: null }, include: withClub, orderBy: { readyAt: 'asc' } });
+    if (!pending.length) return { placed: 0, newBatches: 0 };
 
-  // eligible existing trips: OPEN, or ACCEPTED with nothing picked up yet
-  const trips = await prisma.deliveryBatch.findMany({
-    where: { country, status: { in: ['OPEN', 'ACCEPTED'] } },
-    include: { deliveries: { include: withClub } }
-  });
-  const eligible = trips.filter((t) => t.deliveries.every((d) => ['READY', 'ASSIGNED'].includes(d.status)));
-  const touched = new Set();
-  let placed = 0, left = [];
-  for (const cand of pending) {
-    let best = null;
-    for (const t of eligible) {
-      const members = t.deliveries.filter((d) => ['READY', 'ASSIGNED'].includes(d.status));
-      const c = joinCost(members, cand, S);
-      if (c && (!best || c.added < best.c.added)) best = { t, c };
-    }
-    if (!best) { left.push(cand); continue; }
-    const riderId = best.t.riderId;
-    await prisma.delivery.update({ where: { id: cand.id }, data: { batchId: best.t.id, riderId, status: riderId ? 'ASSIGNED' : 'READY' } });
-    best.t.deliveries.push({ ...cand, batchId: best.t.id, riderId, status: riderId ? 'ASSIGNED' : 'READY' });
-    touched.add(best.t.id); placed++;
-    if (riderId) {
-      const rider = await prisma.rider.findUnique({ where: { id: riderId } });
-      const o = await prisma.order.findUnique({ where: { id: cand.orderId }, select: { seq: true, customerId: true } });
-      if (rider) await notifyUser(rider.userId, { kind: 'delivery', title: 'An order was added to your trip', body: `${orderNo(o.seq)} from ${cand.club.name} is on the way to ${cand.dropArea}.`, link: '/rider/active' });
-      if (o?.customerId) await notifyUser(o.customerId, { kind: 'order', title: `${orderNo(o.seq)} has a rider`, body: 'A delivery partner is collecting it from the club.', link: '/me/orders/' + cand.orderId });
-    }
-  }
-
-  // new trips from the rest
-  let newBatches = 0;
-  while (left.length) {
-    const seed = left.shift();
-    const members = [seed];
-    for (;;) {
+    const trips = await tx.deliveryBatch.findMany({
+      where: { country, status: { in: ['OPEN', 'ACCEPTED'] } },
+      include: { deliveries: { include: withClub } }
+    });
+    const eligible = trips.filter((t) => t.deliveries.every((d) => ['READY', 'ASSIGNED'].includes(d.status)));
+    const touched = new Set();
+    let placed = 0, left = [];
+    for (const cand of pending) {
       let best = null;
-      for (const c of left) { const j = joinCost(members, c, S); if (j && (!best || j.added < best.j.added)) best = { c, j }; }
-      if (!best) break;
-      members.push(best.c); left = left.filter((x) => x.id !== best.c.id);
+      for (const t of eligible) {
+        const members = t.deliveries.filter((d) => ['READY', 'ASSIGNED'].includes(d.status));
+        const c = joinCost(members, cand, S);
+        if (c && (!best || c.added < best.c.added)) best = { t, c };
+      }
+      if (!best) { left.push(cand); continue; }
+      const riderId = best.t.riderId;
+      await tx.delivery.update({ where: { id: cand.id }, data: { batchId: best.t.id, riderId, status: riderId ? 'ASSIGNED' : 'READY' } });
+      best.t.deliveries.push({ ...cand, batchId: best.t.id, riderId, status: riderId ? 'ASSIGNED' : 'READY' });
+      touched.add(best.t.id); placed++;
+      if (riderId) {
+        const rider = await tx.rider.findUnique({ where: { id: riderId } });
+        const o = await tx.order.findUnique({ where: { id: cand.orderId }, select: { seq: true, customerId: true } });
+        if (rider) notifications.push([rider.userId, { kind: 'delivery', title: 'An order was added to your trip', body: `${orderNo(o.seq)} from ${cand.club.name} is on the way to ${cand.dropArea}.`, link: '/rider/active' }]);
+        if (o?.customerId) notifications.push([o.customerId, { kind: 'order', title: `${orderNo(o.seq)} has a rider`, body: 'A delivery partner is collecting it from the club.', link: '/me/orders/' + cand.orderId }]);
+      }
     }
-    const info = describeBatch(members, market);
-    const b = await prisma.deliveryBatch.create({ data: { country, ...info } });
-    await prisma.delivery.updateMany({ where: { id: { in: members.map((m) => m.id) } }, data: { batchId: b.id } });
-    newBatches++;
-  }
-  for (const id of touched) await refreshBatch(id);
-  return { placed, newBatches };
+
+    let newBatches = 0;
+    while (left.length) {
+      const seed = left.shift();
+      const members = [seed];
+      for (;;) {
+        let best = null;
+        for (const c of left) { const j = joinCost(members, c, S); if (j && (!best || j.added < best.j.added)) best = { c, j }; }
+        if (!best) break;
+        members.push(best.c); left = left.filter((x) => x.id !== best.c.id);
+      }
+      const info = describeBatch(members, market);
+      const b = await tx.deliveryBatch.create({ data: { country, ...info } });
+      await tx.delivery.updateMany({ where: { id: { in: members.map((m) => m.id) } }, data: { batchId: b.id } });
+      newBatches++;
+    }
+    for (const id of touched) await refreshBatch(id, tx);
+    return { placed, newBatches };
+  }, { timeout: 30000 });
+  for (const [uid, msg] of notifications) await notifyUser(uid, msg);
+  return res;
 }
 
 // An order was cancelled before it left the club: take its delivery out of its trip.

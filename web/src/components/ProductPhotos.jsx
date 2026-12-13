@@ -1,29 +1,8 @@
 import { useRef } from 'react';
 import { assetUrl } from '../api.js';
+import { imageFileToDataUrl } from '../imageUpload.js';
 import { useClubApi } from '../clubApi.js';
 import { useApi, ErrorBox, useAction, useToast } from './ui.jsx';
-
-const MAX_SIDE = 1400;
-
-// Shrinks a photo in the browser before upload (max 1400px, JPEG) so phone photos don't cost the club bandwidth.
-function toDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      const scale = Math.min(1, MAX_SIDE / Math.max(img.width, img.height));
-      const c = document.createElement('canvas');
-      c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
-      const ctx = c.getContext('2d');
-      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
-      ctx.drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(url);
-      resolve(c.toDataURL('image/jpeg', 0.85));
-    };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('That file couldn’t be read as a photo.')); };
-    img.src = url;
-  });
-}
 
 // The product's real photos. The first one is what players see in the shop; without any, the shop shows an illustration.
 export default function ProductPhotos({ clubId, productId }) {
@@ -39,7 +18,7 @@ export default function ProductPhotos({ clubId, productId }) {
     e.target.value = '';
     if (!files.length) return;
     act.run(async () => {
-      for (const f of files) await capi.post(`/products/${productId}/images`, { dataUrl: await toDataUrl(f) });
+      for (const f of files) await capi.post(`/products/${productId}/images`, { dataUrl: await imageFileToDataUrl(f) });
       showToast(files.length === 1 ? 'Photo added' : `${files.length} photos added`);
       await reload();
     });

@@ -1,9 +1,12 @@
 import { prisma } from './db.js';
+import { badRequest, forbidden } from './http.js';
+import { getClubModules } from './features.js';
 
 // Current stock for a set of variants: { [variantId]: { total, byLocation: { [locationId]: qty } } }
-export async function stockFor(clubId, variantIds, db = prisma) {
+export async function stockFor(clubId, variantIds, db = prisma, locationId = null) {
   const where = { clubId };
   if (variantIds) where.variantId = { in: variantIds };
+  if (locationId) where.locationId = String(locationId);
   const rows = await db.stockMovement.groupBy({ by: ['variantId', 'locationId'], where, _sum: { qty: true } });
   const out = {};
   for (const r of rows) {
@@ -15,10 +18,17 @@ export async function stockFor(clubId, variantIds, db = prisma) {
 }
 
 // Quantity sitting in open online orders (already deducted, waiting for pickup or shipping).
-export async function openOnlineQty(clubId, db = prisma) {
+export async function openOnlineQty(clubId, db = prisma, locationId = null) {
   const rows = await db.orderLine.groupBy({
     by: ['variantId'],
-    where: { order: { clubId, channel: 'ONLINE', status: { in: ['NEW', 'PICKING', 'READY'] } } },
+    where: {
+      order: {
+        clubId,
+        channel: 'ONLINE',
+        status: { in: ['NEW', 'PICKING', 'READY'] },
+        ...(locationId ? { locationId: String(locationId) } : {})
+      }
+    },
     _sum: { qty: true }
   });
   return Object.fromEntries(rows.map((r) => [r.variantId, r._sum.qty || 0]));
@@ -28,6 +38,29 @@ export async function defaultLocationId(clubId, db = prisma) {
   const loc = (await db.location.findFirst({ where: { clubId, isDefault: true } }))
     || (await db.location.findFirst({ where: { clubId } }));
   if (!loc) throw new Error('Club has no stock location');
+  return loc.id;
+}
+
+/** Validates an explicit club locationId belongs to this club, or returns the default/staff-locked location. */
+export async function requireClubLocation(clubId, locationId, db = prisma, lockedLocationId = null) {
+  if (lockedLocationId) {
+    if (locationId && String(locationId) !== String(lockedLocationId)) {
+      throw forbidden('You can only update inventory for your assigned venue.');
+    }
+    return String(lockedLocationId);
+  }
+  const defId = await defaultLocationId(clubId, db);
+  if (!locationId) return defId;
+  const [mods, venueCount] = await Promise.all([
+    getClubModules(),
+    db.venue.count({ where: { clubId } })
+  ]);
+  if (!mods.locations && venueCount === 0) {
+    if (String(locationId) !== defId) throw forbidden('Multi-location stock is currently locked.');
+    return defId;
+  }
+  const loc = await db.location.findFirst({ where: { id: String(locationId), clubId } });
+  if (!loc) throw badRequest('Location not found for this club');
   return loc.id;
 }
 

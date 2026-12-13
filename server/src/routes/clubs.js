@@ -6,11 +6,14 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import { prisma } from '../lib/db.js';
 import { parse, badRequest } from '../lib/http.js';
-import { requireAuth, roles } from '../lib/auth.js';
+import { requireAuth, roles, venueOverrides } from '../lib/auth.js';
 import { audit } from '../lib/audit.js';
 import { payments } from '../lib/payments.js';
-import { getClubModules } from '../lib/features.js';
+import { getClubModules, requireModule } from '../lib/features.js';
 import { ALLOWED_SPORTS, ensureClubCategories, slugifyCategory } from '../lib/taxonomy.js';
+import { TIMEZONE, DELIVERY_FEE, ensureStringingService } from '../lib/clubBootstrap.js';
+import { saveClubUpiQr, deleteClubUpiQr, saveVenueUpiQr, deleteVenueUpiQr, removeFile } from '../lib/storage.js';
+import { encrypt, decrypt } from '../lib/secrets.js';
 
 // ---- Routes that do not need an existing club ----
 export const clubsPublic = Router();
@@ -24,9 +27,9 @@ const createSchema = z.object({
   sports: z.array(z.enum(ALLOWED_SPORTS)).min(1, 'Pick at least one sport')
 });
 
-// What a new club starts with, by country: its clock and Armerd's delivery fee. Currency and tax come from the market.
-const TIMEZONE = { IN: 'Asia/Kolkata', GB: 'Europe/London', US: 'America/Los_Angeles', AU: 'Australia/Sydney', CA: 'America/Toronto' };
-const DELIVERY_FEE = { IN: 4900, GB: 500, US: 895, AU: 800, CA: 900 }; // in the market's minor units
+clubsPublic.get('/markets', async (_req, res) => {
+  res.json(await prisma.market.findMany({ where: { enabled: true }, orderBy: { name: 'asc' }, select: { code: true, name: true, currency: true } }));
+});
 
 clubsPublic.post('/', requireAuth, async (req, res) => {
   const body = parse(createSchema, req.body);
@@ -45,12 +48,7 @@ clubsPublic.post('/', requireAuth, async (req, res) => {
     await tx.location.create({ data: { clubId: c.id, name: 'Pro shop', isDefault: true } });
     await tx.clubStaff.create({ data: { clubId: c.id, userId: req.user.id, role: 'OWNER' } });
     await ensureClubCategories(tx, c.id, body.sports);
-    await tx.product.create({
-      data: {
-        clubId: c.id, name: 'Stringing service', sport: 'Service', category: 'Service', sellOnline: false,
-        variants: { create: [{ clubId: c.id, sku: 'SVC-STRING', priceCents: 2800, isService: true }] }
-      }
-    });
+    await ensureStringingService(tx, c.id, market.currency);
     return c;
   }, { timeout: 15000 });
   req.actorKind = 'STAFF';
@@ -71,34 +69,56 @@ clubsPublic.get('/templates', async (req, res) => {
 // ---- Routes scoped to /api/clubs/:clubId (clubAccess already ran) ----
 export const clubScoped = Router({ mergeParams: true });
 
-export async function onboardingChecklist(clubId) {
-  const [club, products, staff, members, mods] = await Promise.all([
-    prisma.club.findUnique({ where: { id: clubId } }),
+export async function onboardingChecklist(clubId, existingClub = null) {
+  const [club, products, staff, venues, members, mods] = await Promise.all([
+    existingClub ? Promise.resolve(existingClub) : prisma.club.findUnique({ where: { id: clubId } }),
     prisma.product.count({ where: { clubId, archived: false, NOT: { category: 'Service' } } }),
     prisma.clubStaff.count({ where: { clubId } }),
+    prisma.venue.count({ where: { clubId } }),
     prisma.membership.count({ where: { clubId, isMember: true } }),
     getClubModules()
   ]);
   return [
     { key: 'details', label: 'Club details', done: true, required: true },
-    { key: 'sports', label: 'Sports & locations', done: club.sports.length > 0, required: true },
+    { key: 'sports', label: mods.locations ? 'Sports & locations' : 'Sports', done: club.sports.length > 0, required: true },
     { key: 'location', label: 'Club location (pincode)', done: club.lat != null && !!club.postcode, required: true, detail: club.lat != null ? club.postcode : 'Add your pincode under Team & settings' },
     // Online payments aren't live yet, so there's nothing to connect; this becomes required when they are.
     { key: 'payments', label: 'Payments & payouts', done: !!club.stripeAccountId, required: config.payments !== 'off', detail: config.payments === 'off' ? 'Not needed until online payments open' : undefined },
     { key: 'inventory', label: 'Import inventory', done: products > 0, required: true, detail: products + ' products' },
-    { key: 'staff', label: 'Invite staff', done: staff > 1, required: false, detail: staff + ' people' },
+    { key: 'staff', label: 'Add venues', done: venues > 0 || staff > 1, required: false, detail: venues > 0 ? `${venues} ${venues === 1 ? 'venue' : 'venues'}` : staff + ' people' },
     ...(mods.members ? [{ key: 'members', label: 'Import members', done: members > 0, required: false, detail: members + ' members' }] : [])
   ];
 }
 
 clubScoped.get('/', async (req, res) => {
-  const locations = await prisma.location.findMany({ where: { clubId: req.club.id } });
-  res.json({ ...req.club, locations, role: req.staff.role, viaAdmin: !!req.staff.viaAdmin, checklist: await onboardingChecklist(req.club.id) });
+  const owner = req.staff?.role === 'OWNER';
+  const staffLocId = !owner && req.venue?.locationId ? req.venue.locationId : null;
+  const [locations, venueCount, checklist, mods] = await Promise.all([
+    prisma.location.findMany({ where: { clubId: req.club.id }, orderBy: [{ isDefault: 'desc' }, { name: 'asc' }] }),
+    owner ? prisma.venue.count({ where: { clubId: req.club.id } }) : Promise.resolve(0),
+    owner ? onboardingChecklist(req.club.id, req.club) : Promise.resolve([]),
+    getClubModules()
+  ]);
+  const visibleLocations = staffLocId
+    ? locations.filter((l) => l.id === staffLocId)
+    : (mods.locations || venueCount > 0)
+      ? locations
+      : locations.slice(0, 1);
+  const effective = !owner && req.venue ? venueOverrides(req.club, req.venue) : req.club;
+  res.json({
+    ...effective,
+    clubName: req.club.name,
+    locations: visibleLocations,
+    role: req.staff.role,
+    viaAdmin: !!req.staff.viaAdmin,
+    myVenue: req.venue ? { ...venueOverrides(req.club, req.venue), ...req.venue, resolved: venueOverrides(req.club, req.venue) } : null,
+    checklist
+  });
 });
 
-const settingsSchema = z.object({
+const settingsFields = {
   name: z.string().trim().min(2).optional(),
-  city: z.string().trim().optional(),
+  city: z.string().trim().nullable().optional(),
   sports: z.array(z.enum(ALLOWED_SPORTS)).min(1).optional(),
   returnWindowDays: z.number().int().min(0).max(365).optional(),
   taxRateBps: z.number().int().min(0).max(3000).optional(),
@@ -109,26 +129,95 @@ const settingsSchema = z.object({
   lng: z.number().min(-180).max(180).optional(),
   phone: z.string().trim().max(30).nullable().optional(),
   hours: z.string().trim().max(400).nullable().optional()
-});
+};
+const settingsSchema = z.object(settingsFields);
 
-clubScoped.patch('/settings', roles('OWNER'), async (req, res) => {
-  const data = parse(settingsSchema, req.body);
+async function resolveSettingsGeo(data, current, country) {
   if ((data.lat == null) !== (data.lng == null)) throw badRequest('Send both latitude and longitude.');
-  if (data.lat != null && (req.club.country || 'IN') === 'IN' && !(data.lat >= 6 && data.lat <= 37.5 && data.lng >= 68 && data.lng <= 98)) throw badRequest('That position isn’t in India. Check it and try again.');
-  if (data.postcode && data.postcode !== req.club.postcode && data.lat == null) {
-    const geo = await geocodePostcode(req.club.country || 'IN', data.postcode);
+  if (data.lat != null && (country || 'IN') === 'IN' && !(data.lat >= 6 && data.lat <= 37.5 && data.lng >= 68 && data.lng <= 98)) {
+    throw badRequest('That position isn’t in India. Check it and try again.');
+  }
+  if (data.postcode && data.postcode !== current.postcode && data.lat == null) {
+    const geo = await geocodePostcode(country || 'IN', data.postcode);
     if (!geo) throw badRequest('We couldn’t find that pincode. Check it and try again.');
     data.lat = geo.lat; data.lng = geo.lng;
   }
+}
+
+clubScoped.patch('/settings', roles('OWNER'), async (req, res) => {
+  const data = parse(settingsSchema, req.body);
+  await resolveSettingsGeo(data, req.club, req.club.country);
   const club = await prisma.club.update({ where: { id: req.club.id }, data });
   if (data.sports) await ensureClubCategories(prisma, club.id, club.sports);
   await audit(req, { clubId: club.id, action: 'club.settings', data });
   res.json(club);
 });
 
-clubScoped.post('/locations', roles('OWNER'), async (req, res) => {
-  const { name } = parse(z.object({ name: z.string().trim().min(2) }), req.body);
-  res.status(201).json(await prisma.location.create({ data: { clubId: req.club.id, name } }));
+clubScoped.post('/upi-qr', roles('OWNER'), async (req, res) => {
+  const { dataUrl } = parse(z.object({ dataUrl: z.string().max(6_000_000) }), req.body);
+  const updated = await saveClubUpiQr(req.club, dataUrl);
+  await audit(req, { clubId: req.club.id, action: 'club.upi_qr_updated' });
+  res.json({ upiQrUrl: updated.upiQrUrl });
+});
+
+clubScoped.delete('/upi-qr', roles('OWNER'), async (req, res) => {
+  await deleteClubUpiQr(req.club);
+  await audit(req, { clubId: req.club.id, action: 'club.upi_qr_removed' });
+  res.json({ ok: true });
+});
+
+clubScoped.post('/locations', requireModule('locations'), roles('OWNER'), async (req, res) => {
+  const body = parse(z.object({
+    name: z.string().trim().min(2).optional(),
+    names: z.array(z.string().trim().min(2)).min(1).optional()
+  }).refine((b) => b.name || b.names?.length, 'Enter a location name'), req.body);
+  const rawNames = body.names?.length ? body.names : [body.name];
+  const seen = new Set();
+  const unique = rawNames.filter((n) => {
+    const k = n.toLowerCase();
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  const existing = await prisma.location.findMany({ where: { clubId: req.club.id } });
+  const have = new Set(existing.map((l) => l.name.toLowerCase()));
+  const fresh = unique.filter((n) => !have.has(n.toLowerCase()));
+  if (!fresh.length) throw badRequest('That location already exists');
+  const needsDefault = existing.length === 0;
+  const created = [];
+  for (let i = 0; i < fresh.length; i++) {
+    created.push(await prisma.location.create({
+      data: { clubId: req.club.id, name: fresh[i], isDefault: needsDefault && i === 0 }
+    }));
+  }
+  await audit(req, { clubId: req.club.id, action: 'location.created', target: fresh.join(', ') });
+  res.status(201).json(body.names ? { created } : created[0]);
+});
+
+clubScoped.patch('/locations/:locationId/default', requireModule('locations'), roles('OWNER'), async (req, res) => {
+  const loc = await prisma.location.findFirst({ where: { id: req.params.locationId, clubId: req.club.id } });
+  if (!loc) throw badRequest('Location not found');
+  await prisma.$transaction([
+    prisma.location.updateMany({ where: { clubId: req.club.id }, data: { isDefault: false } }),
+    prisma.location.update({ where: { id: loc.id }, data: { isDefault: true } })
+  ]);
+  await audit(req, { clubId: req.club.id, action: 'location.default', target: loc.name });
+  res.json({ ok: true });
+});
+
+clubScoped.delete('/locations/:locationId', requireModule('locations'), roles('OWNER'), async (req, res) => {
+  const loc = await prisma.location.findFirst({ where: { id: req.params.locationId, clubId: req.club.id } });
+  if (!loc) throw badRequest('Location not found');
+  if (loc.isDefault) throw badRequest('Cannot remove the default location');
+  const [moves, linkedVenues] = await Promise.all([
+    prisma.stockMovement.count({ where: { locationId: loc.id } }),
+    prisma.venue.count({ where: { locationId: loc.id } })
+  ]);
+  if (moves > 0) throw badRequest('This location has stock history and cannot be removed');
+  if (linkedVenues > 0) throw badRequest('This location is linked to a venue. Remove the venue under Venue details instead.');
+  await prisma.location.delete({ where: { id: loc.id } });
+  await audit(req, { clubId: req.club.id, action: 'location.deleted', target: loc.name });
+  res.json({ ok: true });
 });
 
 clubScoped.post('/payments/connect', roles('OWNER'), async (req, res) => {
@@ -163,7 +252,12 @@ const inviteSchema = z.object({
 // temporary password, returned once so the owner can share it (swap for an email invite link).
 clubScoped.post('/staff', roles('OWNER'), async (req, res) => {
   const body = parse(inviteSchema, req.body);
-  let user = await prisma.user.findUnique({ where: { email: body.email } });
+  let user = await prisma.user.findUnique({ where: { email: body.email }, include: { rider: { select: { id: true } } } });
+  if (user?.isAdmin) throw badRequest('That email belongs to an Armerd team account.');
+  if (user?.rider) throw badRequest('That email belongs to a delivery partner account. Use a different email.');
+  if (user && (await prisma.clubStaff.findUnique({ where: { clubId_userId: { clubId: req.club.id, userId: user.id } } }))) {
+    throw badRequest('That person is already on your team.');
+  }
   let tempPassword = null;
   if (!user) {
     tempPassword = crypto.randomBytes(5).toString('hex');
@@ -180,6 +274,245 @@ clubScoped.delete('/staff/:staffId', roles('OWNER'), async (req, res) => {
   if (s.role === 'OWNER') throw badRequest('The owner cannot be removed');
   await prisma.clubStaff.delete({ where: { id: s.id } });
   await audit(req, { clubId: req.club.id, action: 'staff.removed', target: s.userId });
+  res.json({ ok: true });
+});
+
+function presentVenue(v) {
+  let password = null;
+  try { password = v.passwordEnc ? decrypt(v.passwordEnc) : null; } catch { password = null; }
+  return {
+    id: v.id,
+    clubId: v.clubId,
+    name: v.name,
+    location: v.location,
+    city: v.city,
+    postcode: v.postcode,
+    lat: v.lat,
+    lng: v.lng,
+    addressLine: v.addressLine,
+    phone: v.phone,
+    hours: v.hours,
+    taxRateBps: v.taxRateBps,
+    returnWindowDays: v.returnWindowDays,
+    shipFeeCents: v.shipFeeCents,
+    sports: v.sports || [],
+    upiQrUrl: v.upiQrUrl,
+    loginEmail: v.loginEmail,
+    password,
+    userId: v.userId,
+    locationId: v.locationId,
+    createdAt: v.createdAt
+  };
+}
+
+const venueCreateSchema = z.object({
+  name: z.string().trim().min(2, 'Enter a venue name').max(80),
+  location: z.string().trim().min(2, 'Enter the venue location').max(160),
+  email: z.string().trim().toLowerCase().email('Enter a valid login email')
+});
+
+const venueUpdateSchema = z.object({
+  name: z.string().trim().min(2, 'Enter a venue name').max(80).optional(),
+  location: z.string().trim().min(2, 'Enter the venue location').max(160).optional()
+}).refine((b) => b.name || b.location, 'Enter a venue name or location to save');
+
+clubScoped.get('/venues', roles('OWNER'), async (req, res) => {
+  const venues = await prisma.venue.findMany({
+    where: { clubId: req.club.id },
+    orderBy: { createdAt: 'asc' }
+  });
+  res.json(venues.map(presentVenue));
+});
+
+clubScoped.post('/venues', roles('OWNER'), async (req, res) => {
+  const body = parse(venueCreateSchema, req.body);
+  const existing = await prisma.user.findUnique({
+    where: { email: body.email },
+    include: { rider: { select: { id: true } } }
+  });
+  if (existing?.isAdmin) throw badRequest('That email belongs to an Armerd team account.');
+  if (existing?.rider) throw badRequest('That email belongs to a delivery partner account. Use a different email.');
+  if (existing) throw badRequest('An account with this email already exists. Use a unique email for this venue.');
+
+  const password = crypto.randomBytes(5).toString('hex');
+  const [passwordHash, passwordEnc] = [await bcrypt.hash(password, 10), encrypt(password)];
+
+  const venue = await prisma.$transaction(async (tx) => {
+    const user = await tx.user.create({
+      data: { name: body.name, email: body.email, passwordHash }
+    });
+    await tx.clubStaff.create({
+      data: { clubId: req.club.id, userId: user.id, role: 'STAFF' }
+    });
+    let stockLoc = await tx.location.findFirst({
+      where: { clubId: req.club.id, name: { equals: body.name, mode: 'insensitive' } }
+    });
+    if (!stockLoc) {
+      const countLoc = await tx.location.count({ where: { clubId: req.club.id } });
+      stockLoc = await tx.location.create({
+        data: { clubId: req.club.id, name: body.name, isDefault: countLoc === 0 }
+      });
+    }
+    return tx.venue.create({
+      data: {
+        clubId: req.club.id,
+        name: body.name,
+        location: body.location,
+        loginEmail: body.email,
+        passwordEnc,
+        userId: user.id,
+        locationId: stockLoc.id
+      }
+    });
+  });
+
+  await audit(req, {
+    clubId: req.club.id,
+    action: 'venue.created',
+    target: `${venue.name} (${venue.loginEmail})`,
+    data: { location: venue.location }
+  });
+  res.status(201).json(presentVenue(venue));
+});
+
+clubScoped.patch('/venues/:venueId', roles('OWNER'), async (req, res) => {
+  const body = parse(venueUpdateSchema, req.body);
+  const existing = await prisma.venue.findFirst({ where: { id: req.params.venueId, clubId: req.club.id } });
+  if (!existing) throw badRequest('Venue not found');
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const v = await tx.venue.update({
+      where: { id: existing.id },
+      data: {
+        ...(body.name && { name: body.name }),
+        ...(body.location && { location: body.location })
+      }
+    });
+    if (body.name && body.name !== existing.name) {
+      await tx.user.update({ where: { id: existing.userId }, data: { name: body.name } });
+      if (existing.locationId) {
+        const clash = await tx.location.findFirst({
+          where: { clubId: req.club.id, id: { not: existing.locationId }, name: { equals: body.name, mode: 'insensitive' } }
+        });
+        if (!clash) await tx.location.update({ where: { id: existing.locationId }, data: { name: body.name } });
+      }
+    }
+    return v;
+  });
+
+  await audit(req, { clubId: req.club.id, action: 'venue.updated', target: updated.name, data: body });
+  res.json(presentVenue(updated));
+});
+
+const venueSettingsSchema = z.object({
+  ...settingsFields,
+  location: z.string().trim().min(2).max(160).optional()
+});
+
+clubScoped.patch('/venues/:venueId/settings', roles('OWNER'), async (req, res) => {
+  const data = parse(venueSettingsSchema, req.body);
+  const existing = await prisma.venue.findFirst({ where: { id: req.params.venueId, clubId: req.club.id } });
+  if (!existing) throw badRequest('Venue not found');
+  await resolveSettingsGeo(data, existing, req.club.country);
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const v = await tx.venue.update({ where: { id: existing.id }, data });
+    if (data.name && data.name !== existing.name) {
+      await tx.user.update({ where: { id: existing.userId }, data: { name: data.name } });
+      if (existing.locationId) {
+        const clash = await tx.location.findFirst({
+          where: { clubId: req.club.id, id: { not: existing.locationId }, name: { equals: data.name, mode: 'insensitive' } }
+        });
+        if (!clash) await tx.location.update({ where: { id: existing.locationId }, data: { name: data.name } });
+      }
+    }
+    if (data.sports) await ensureClubCategories(tx, req.club.id, data.sports);
+    return v;
+  });
+
+  await audit(req, { clubId: req.club.id, action: 'venue.settings', target: updated.name, data });
+  res.json(presentVenue(updated));
+});
+
+clubScoped.post('/venues/:venueId/upi-qr', roles('OWNER'), async (req, res) => {
+  const existing = await prisma.venue.findFirst({ where: { id: req.params.venueId, clubId: req.club.id } });
+  if (!existing) throw badRequest('Venue not found');
+  const { dataUrl } = parse(z.object({ dataUrl: z.string().max(6_000_000) }), req.body);
+  const updated = await saveVenueUpiQr(existing, dataUrl);
+  await audit(req, { clubId: req.club.id, action: 'venue.upi_qr_updated', target: existing.name });
+  res.json({ upiQrUrl: updated.upiQrUrl });
+});
+
+clubScoped.delete('/venues/:venueId/upi-qr', roles('OWNER'), async (req, res) => {
+  const existing = await prisma.venue.findFirst({ where: { id: req.params.venueId, clubId: req.club.id } });
+  if (!existing) throw badRequest('Venue not found');
+  await deleteVenueUpiQr(existing);
+  await audit(req, { clubId: req.club.id, action: 'venue.upi_qr_removed', target: existing.name });
+  res.json({ ok: true });
+});
+
+clubScoped.post('/venues/:venueId/regenerate-password', roles('OWNER'), async (req, res) => {
+  const existing = await prisma.venue.findFirst({ where: { id: req.params.venueId, clubId: req.club.id } });
+  if (!existing) throw badRequest('Venue not found');
+
+  const password = crypto.randomBytes(5).toString('hex');
+  const [passwordHash, passwordEnc] = [await bcrypt.hash(password, 10), encrypt(password)];
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.user.update({
+      where: { id: existing.userId },
+      data: { passwordHash, tokenVersion: { increment: 1 } }
+    });
+    return tx.venue.update({
+      where: { id: existing.id },
+      data: { passwordEnc }
+    });
+  });
+
+  await audit(req, { clubId: req.club.id, action: 'venue.password_regenerated', target: `${updated.name} (${updated.loginEmail})` });
+  res.json(presentVenue(updated));
+});
+
+clubScoped.delete('/venues/:venueId', roles('OWNER'), async (req, res) => {
+  const existing = await prisma.venue.findFirst({
+    where: { id: req.params.venueId, clubId: req.club.id },
+    include: { stockLocation: true }
+  });
+  if (!existing) throw badRequest('Venue not found');
+
+  await prisma.$transaction(async (tx) => {
+    await tx.venue.delete({ where: { id: existing.id } });
+    await tx.clubStaff.deleteMany({ where: { clubId: req.club.id, userId: existing.userId, role: 'STAFF' } });
+
+    if (existing.locationId && existing.stockLocation && !existing.stockLocation.isDefault) {
+      const [moves, otherVenues] = await Promise.all([
+        tx.stockMovement.count({ where: { locationId: existing.locationId } }),
+        tx.venue.count({ where: { locationId: existing.locationId } })
+      ]);
+      if (moves === 0 && otherVenues === 0) {
+        await tx.location.delete({ where: { id: existing.locationId } });
+      }
+    }
+
+    const u = await tx.user.findUnique({
+      where: { id: existing.userId },
+      select: {
+        id: true, isAdmin: true, rider: { select: { id: true } },
+        _count: { select: { addresses: true, notifications: true, staff: true, venues: true, memberships: true, orders: true } }
+      }
+    });
+    if (u && !u.isAdmin && !u.rider) {
+      const refs = u._count.addresses + u._count.notifications + u._count.staff + u._count.venues + u._count.memberships + u._count.orders
+        + (await tx.auditLog.count({ where: { actorId: u.id, OR: [{ clubId: null }, { clubId: { not: req.club.id } }] } }));
+      if (refs === 0) {
+        await tx.auditLog.updateMany({ where: { actorId: u.id, clubId: req.club.id }, data: { actorId: null } });
+        await tx.user.delete({ where: { id: u.id } });
+      }
+    }
+  });
+
+  await audit(req, { clubId: req.club.id, action: 'venue.deleted', target: `${existing.name} (${existing.loginEmail})` });
+  if (existing.upiQrUrl) await removeFile(existing.upiQrUrl);
   res.json({ ok: true });
 });
 

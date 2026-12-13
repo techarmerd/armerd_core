@@ -29,7 +29,7 @@ export function portalOf(hostname) {
 export function ownerOf(pathname, search = '') {
   const p = String(pathname || '/');
   if (p === '/') return 'shared'; // each address decides for itself what its front page is (App.jsx Home)
-  if (p.startsWith('/vendor/')) return 'shared'; // a supplier's purchase-order link: opens anywhere
+  if (p.startsWith('/vendor/') || p === '/forgot-password' || p === '/reset-password') return 'shared';
   if (p === '/admin' || p.startsWith('/admin/') || p === '/login/admin') return 'admin';
   if (p === '/club' || p.startsWith('/club/') || p === '/login/club' || p === '/start') return 'club';
   if (p === '/rider' || p.startsWith('/rider/') || p === '/login/rider') return 'rider';

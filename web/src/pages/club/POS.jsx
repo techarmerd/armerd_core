@@ -1,14 +1,17 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { api } from '../../api.js';
+import { api, assetUrl } from '../../api.js';
+import { useAuth } from '../../auth.jsx';
 import { useClubApi } from '../../clubApi.js';
 import { useMarketplace } from '../../marketplace.jsx';
 import { useApi, Loading, ErrorBox, useAction, useToast, Modal, Field } from '../../components/ui.jsx';
+import VenueAvailability from '../../components/VenueAvailability.jsx';
 import { Mark } from '../../components/Logo.jsx';
 import { money, optText, titleCase, setCurrency, toCents } from '../../format.js';
 
 export default function POS() {
   const { clubId } = useParams();
+  const { clubs } = useAuth();
   const { data: club, error: clubErr } = useApi('/clubs/' + clubId);
   const { data: products, reload } = useApi(`/clubs/${clubId}/products?service=1`);
   const capi = useClubApi(club);
@@ -20,12 +23,12 @@ export default function POS() {
   const [memberQ, setMemberQ] = useState('');
   const [memberHits, setMemberHits] = useState([]);
   const [pay, setPay] = useState('CARD');
+  const [useCredit, setUseCredit] = useState(false);
   const [stringFor, setStringFor] = useState(null);
-  const [stringForm, setStringForm] = useState({ stringName: '', tension: '' });
+  const [stringForm, setStringForm] = useState({ stringVariantId: '', stringName: '', tension: '', metres: 11 });
   const [discount, setDiscount] = useState({ mode: 'percent', value: '', reason: '' });
   const [discountOpen, setDiscountOpen] = useState(false);
-  const [splitOpen, setSplitOpen] = useState(false);
-  const [split, setSplit] = useState({});
+  const [availCheck, setAvailCheck] = useState(null);
   const [done, setDone] = useState(null); // the sale just completed, for the receipt prompt
   const [heldOpen, setHeldOpen] = useState(false);
   const heldKey = 'armerd_pos_held_' + clubId;
@@ -36,9 +39,23 @@ export default function POS() {
   const [toast, showToast] = useToast();
   const { modules: mods = {} } = useMarketplace();
   const membersOn = !!mods.members;
+  const locationsOn = !!mods.locations;
 
-  const loc = locationId || club?.locations.find((l) => l.isDefault)?.id;
+  const clubLocs = club?.locations || [];
+  const hasAddedLocations = clubLocs.length > 1 || clubLocs.some((l) => !(l.isDefault && l.name === 'Pro shop'));
+  const visibleLocations = clubLocs.length
+    ? clubLocs
+    : [{ id: '', name: 'Pro shop', isDefault: true }];
+  const assignedLocId = clubs.find((c) => c.id === clubId)?.venue?.locationId;
+  const loc = (locationId && visibleLocations.some((l) => l.id === locationId)
+    ? locationId
+    : (assignedLocId && visibleLocations.some((l) => l.id === assignedLocId) ? assignedLocId : null)
+    || (visibleLocations.find((l) => l.isDefault) || visibleLocations[0])?.id) || '';
   const variants = useMemo(() => (products || []).flatMap((p) => p.variants.map((v) => ({ ...v, product: p }))), [products]);
+  const stringStock = useMemo(
+    () => variants.filter((v) => !v.isService && (v.unit === 'm' || v.product.category?.toLowerCase().includes('string')) && (v.stock ?? 0) > 0),
+    [variants]
+  );
   const sports = ['All', 'Services', ...new Set((products || []).filter((p) => p.category !== 'Service').map((p) => p.sport))];
   const shown = variants.filter((v) => {
     if (!v.isService && v.product.sellPos === false) return false;
@@ -50,10 +67,11 @@ export default function POS() {
     return v.product.name.toLowerCase().includes(s) || v.sku.toLowerCase().includes(s) || v.barcode === q || (v.product.brand || '').toLowerCase().includes(s) || (v.product.model || '').toLowerCase().includes(s);
   });
 
-  const stockAt = (v) => (v.isService ? Infinity : v.stockByLocation?.[loc] ?? 0);
+  const perLocation = club?.role === 'OWNER' && visibleLocations.length > 1 && loc;
+  const stockAt = (v) => (v.isService ? Infinity : perLocation ? (v.stockByLocation?.[loc] ?? 0) : (v.stock ?? 0));
   const inCart = (id) => cart.filter((c) => c.variant.id === id).reduce((s, c) => s + c.qty, 0);
   const add = (v) => {
-    if (inCart(v.id) >= stockAt(v)) return showToast('No more in stock at this location');
+    if (inCart(v.id) >= stockAt(v)) return showToast('No more in stock');
     setCart((c) => {
       const i = c.findIndex((x) => x.variant.id === v.id && !x.stringing);
       if (i >= 0) return c.map((x, j) => (j === i ? { ...x, qty: x.qty + 1 } : x));
@@ -91,18 +109,18 @@ export default function POS() {
   const discountCents = !discount.value ? 0 : Math.min(subtotal, discount.mode === 'percent' ? Math.round((subtotal * Number(discount.value)) / 100) : toCents(discount.value));
   const tax = club ? Math.round(((subtotal - discountCents) * club.taxRateBps) / 10000) : 0;
   const total = subtotal - discountCents + tax;
+  const creditApplied = useCredit && member?.storeCreditCents > 0 ? Math.min(total, member.storeCreditCents) : 0;
+  const due = total - creditApplied;
   const staffCap = club?.role === 'OWNER' ? null : club?.maxStaffDiscountPct;
   const overCap = staffCap != null && subtotal > 0 && (discountCents / subtotal) * 100 > staffCap + 1e-9;
-  const splitSum = Object.values(split).reduce((s, v) => s + (v ? toCents(v) : 0), 0);
 
   const charge = () => act.run(async () => {
     const order = await capi.post('/pos/sale', {
-      locationId: loc, membershipId: member?.id || null, paymentMethod: pay,
+      ...(loc && { locationId: loc }), membershipId: member?.id || null, paymentMethod: pay, useStoreCredit: creditApplied > 0,
       ...(discountCents > 0 && { discount: discount.mode === 'percent' ? { percent: Number(discount.value), reason: discount.reason || 'Discount' } : { cents: discountCents, reason: discount.reason || 'Discount' } }),
-      ...(pay === 'SPLIT' && { payments: Object.entries(split).filter(([, v]) => v && toCents(v) > 0).map(([method, v]) => ({ method, cents: toCents(v) })) }),
       lines: cart.map((c) => ({ variantId: c.variant.id, qty: c.qty, stringing: c.stringing }))
     });
-    setCart([]); setMember(null); setMemberQ(''); setMemberHits([]); setDiscount({ mode: 'percent', value: '', reason: '' }); setSplit({}); setPay('CARD');
+    setCart([]); setMember(null); setUseCredit(false); setMemberQ(''); setMemberHits([]); setDiscount({ mode: 'percent', value: '', reason: '' }); setPay('CARD');
     setDone(order);
     reload();
   });
@@ -116,23 +134,47 @@ export default function POS() {
       <section className="pos-left">
         <div className="row">
           <Link to={'/club/' + clubId} className="brand" style={{ color: 'var(--ink)', padding: 0 }}><Mark className="mark" style={{ color: 'var(--ink)' }} />POS</Link>
-          <span className="muted small">{club.name}</span>
-          <label className="row small" style={{ marginLeft: 'auto' }}>Location
-            <select className="input" style={{ width: 'auto', minHeight: 36 }} value={loc} onChange={(e) => setLocationId(e.target.value)}>
-              {club.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+          <span className="muted small">{club.name}{club.myVenue ? ` · ${club.myVenue.name}` : ''}</span>
+          {(locationsOn || (club.role === 'OWNER' && visibleLocations.length > 1)) && (hasAddedLocations && club.role === 'OWNER' ? (
+            <label className="row small" style={{ marginLeft: 'auto' }}>Venue / location
+              <select className="input" style={{ width: 'auto', minHeight: 36 }} value={loc} onChange={(e) => setLocationId(e.target.value)}>
+                {visibleLocations.map((l) => <option key={l.id || 'pro-shop'} value={l.id}>{l.name}</option>)}
+              </select>
+            </label>
+          ) : club.role === 'OWNER' ? (
+            <select className="input" aria-label="Location" style={{ width: 'auto', minHeight: 36, marginLeft: 'auto' }} value={loc} onChange={(e) => setLocationId(e.target.value)}>
+              <option value={loc}>Location</option>
             </select>
-          </label>
+          ) : null)}
         </div>
         <input className="input" style={{ minHeight: 52 }} autoFocus placeholder="Scan a barcode or search products and SKUs" aria-label="Scan or search" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onScan} />
         <div className="chips">{sports.map((s) => <button key={s} className={'chip ' + (sport === s ? 'on' : '')} onClick={() => setSport(s)}>{s}</button>)}</div>
         <div className="tiles">
           {shown.map((v) => {
             const left = stockAt(v) - inCart(v.id);
+            if (!v.isService && left <= 0) {
+              return (
+                <div key={v.id} className="tile tile-out">
+                  <span style={{ fontWeight: 600, lineHeight: 1.3 }}>{v.product.name}</span>
+                  <span className="spread small"><span className="muted">{optText(v.options) || v.sku}</span><strong>{money(v.priceCents)}</strong></span>
+                  <div className="stack" style={{ gap: 2, alignItems: 'flex-start' }}>
+                    <span className="small muted">{(locationsOn || perLocation) ? 'Out of stock here' : 'Out of stock'}</span>
+                    <button
+                      type="button"
+                      className="linkbtn small"
+                      onClick={() => setAvailCheck({ productId: v.product.id, variantId: v.id, title: `${v.product.name}${optText(v.options) ? ' · ' + optText(v.options) : ''}` })}
+                    >
+                      Check availability
+                    </button>
+                  </div>
+                </div>
+              );
+            }
             return (
-              <button key={v.id} className="tile" disabled={left <= 0} onClick={() => add(v)}>
+              <button key={v.id} className="tile" onClick={() => add(v)}>
                 <span style={{ fontWeight: 600, lineHeight: 1.3 }}>{v.product.name}</span>
                 <span className="spread small"><span className="muted">{optText(v.options) || (v.isService ? 'Service' : v.sku)}</span><strong>{money(v.priceCents)}</strong></span>
-                {!v.isService && <span className="small muted">{left > 0 ? left + ' here' : 'None here'}</span>}
+                {!v.isService && <span className="small muted">{left + ((locationsOn || perLocation) ? ' here' : ' left')}</span>}
               </button>
             );
           })}
@@ -143,9 +185,14 @@ export default function POS() {
       </button>
       <aside className="pos-right" id="pos-cart">
         {membersOn && (member ? (
-          <div className="spread" style={{ padding: 12, borderRadius: 12, background: 'var(--lime-soft)' }}>
-            <div className="stack" style={{ gap: 2 }}><strong>{member.name} · {member.memberNo}</strong><span className="small" style={{ color: 'var(--lime-ink)' }}>Owes {money(member.balanceCents)} of {money(member.limitCents)} limit</span></div>
-            <button className="btn small" onClick={() => { setMember(null); if (pay === 'ACCOUNT') setPay('CARD'); }}>Remove</button>
+          <div className="stack" style={{ gap: 6, padding: 12, borderRadius: 12, background: 'var(--lime-soft)' }}>
+            <div className="spread">
+              <div className="stack" style={{ gap: 2 }}><strong>{member.name} · {member.memberNo}</strong><span className="small" style={{ color: 'var(--lime-ink)' }}>{member.storeCreditCents > 0 ? `Store credit: ${money(member.storeCreditCents)} available` : 'Member linked · no store credit'}</span></div>
+              <button className="btn small" onClick={() => { setMember(null); setUseCredit(false); }}>Remove</button>
+            </div>
+            {member.storeCreditCents > 0 && (
+              <label className="check small"><input type="checkbox" checked={useCredit} onChange={(e) => setUseCredit(e.target.checked)} />Use store credit ({money(member.storeCreditCents)} available)</label>
+            )}
           </div>
         ) : (
           <div className="stack" style={{ gap: 6 }}>
@@ -153,7 +200,7 @@ export default function POS() {
             {memberHits.map((m) => <button key={m.id} className="listrow" style={{ padding: '8px 10px' }} onClick={() => { setMember(m); setMemberHits([]); }}><span>{m.name}</span><span className="mono small">{m.memberNo}</span></button>)}
           </div>
         ))}
-        <div style={{ flex: 1, overflowY: 'auto' }}>
+        <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
           {cart.length === 0 && <div className="empty">Tap a product or scan to start a sale</div>}
           {cart.map((c) => (
             <div key={c.key} className="stack" style={{ gap: 4, padding: '10px 0', borderBottom: '1px solid var(--line-soft)' }}>
@@ -166,38 +213,66 @@ export default function POS() {
               </div>
               {c.stringing
                 ? <span className="small">Stringing: {c.stringing.stringName} at {c.stringing.tension} · +{money(svc?.priceCents || 0)}</span>
-                : c.variant.product.allowStringing && svc && <button className="linkbtn small" style={{ alignSelf: 'flex-start' }} onClick={() => { setStringFor(c.key); setStringForm({ stringName: '', tension: '' }); }}>Add stringing</button>}
+                : c.variant.product.allowStringing && svc && <button className="linkbtn small" style={{ alignSelf: 'flex-start' }} onClick={() => { setStringFor(c.key); setStringForm({ stringVariantId: '', stringName: '', tension: '', metres: 11 }); }}>Add stringing</button>}
             </div>
           ))}
+          {pay === 'UPI' && due > 0 && (
+            <div className="card pad stack" style={{ marginTop: 'auto', alignItems: 'center', textAlign: 'center', gap: 8, background: '#faf9f5' }}>
+              <span className="small" style={{ fontWeight: 600 }}>Scan to pay {money(due)} via UPI</span>
+              {club.upiQrUrl ? (
+                <img
+                  src={assetUrl(club.upiQrUrl)}
+                  alt={`${club.name} UPI QR scanner`}
+                  style={{ width: 176, height: 176, maxWidth: '100%', objectFit: 'contain', background: '#fff', padding: 6, borderRadius: 10, border: '1px solid var(--line)' }}
+                />
+              ) : (
+                <span className="small muted">
+                  No UPI scanner uploaded yet.{club.role === 'OWNER' ? ' Upload it in Team & settings.' : ' Ask the club admin to upload it in Team & settings.'}
+                </span>
+              )}
+            </div>
+          )}
         </div>
         <div className="stack" style={{ gap: 4, fontSize: 14 }}>
           <div className="spread"><span>Subtotal</span><span>{money(subtotal)}</span></div>
           {discountCents > 0 && <div className="spread" style={{ color: 'var(--lime-ink)' }}><span>Discount{discount.reason ? ' (' + discount.reason + ')' : ''}</span><span>−{money(discountCents)}</span></div>}
           <div className="spread"><span>Tax {(club.taxRateBps / 100).toFixed(2)}%</span><span>{money(tax)}</span></div>
-          <div className="spread" style={{ fontFamily: 'var(--display)', fontSize: 22, fontWeight: 700 }}><span>Total</span><span>{money(total)}</span></div>
+          {creditApplied > 0 && <div className="spread" style={{ color: 'var(--lime-ink)' }}><span>Store credit</span><span>−{money(creditApplied)}</span></div>}
+          <div className="spread" style={{ fontFamily: 'var(--display)', fontSize: 22, fontWeight: 700 }}><span>{creditApplied > 0 ? 'Amount due' : 'Total'}</span><span>{money(due)}</span></div>
         </div>
         <div className="row" style={{ gap: 8 }}>
           <button className="btn small" disabled={!cart.length} onClick={() => setDiscountOpen(true)}>{discountCents > 0 ? 'Edit discount' : 'Add discount'}</button>
           <button className="btn small" disabled={!cart.length} onClick={hold}>Hold sale</button>
           <button className="btn small" onClick={() => setHeldOpen(true)}>Held sales{held.length ? ` (${held.length})` : ''}</button>
         </div>
-        <div className={'grid ' + (membersOn ? 'g3' : 'g2')} style={{ gap: 8 }}>
-          {['CARD', 'CASH', ...(membersOn ? ['ACCOUNT'] : [])].map((m) => (
-            <button key={m} className={'choice ' + (pay === m ? 'on' : '')} style={{ alignItems: 'center' }} disabled={m === 'ACCOUNT' && !member} onClick={() => setPay(m)}>{m === 'ACCOUNT' ? 'Account' : titleCase(m)}</button>
+        <div className="grid g3" style={{ gap: 8 }}>
+          {['CARD', 'CASH', 'UPI'].map((m) => (
+            <button key={m} className={'choice ' + (pay === m ? 'on' : '')} style={{ alignItems: 'center' }} disabled={due === 0} onClick={() => setPay(m)}>{titleCase(m)}</button>
           ))}
         </div>
-        <button className={'btn small ' + (pay === 'SPLIT' ? 'primary' : '')} disabled={!cart.length} onClick={() => { setSplit({}); setSplitOpen(true); }}>{pay === 'SPLIT' ? 'Split payment set · change' : 'Split payment'}</button>
         <ErrorBox error={act.error} />
-        <button className="btn accent big" disabled={!cart.length || act.busy || overCap || (pay === 'SPLIT' && splitSum !== total)} onClick={charge}>
-          {act.busy ? 'Processing…' : pay === 'SPLIT' ? `Take split payment ${money(total)}` : pay === 'CARD' ? `Charge ${money(total)} on reader` : pay === 'CASH' ? `Take cash ${money(total)}` : `Charge ${money(total)} to account`}
+        <button className="btn accent big" disabled={!cart.length || act.busy || overCap} onClick={charge}>
+          {act.busy ? 'Processing…' : due === 0 && creditApplied > 0 ? 'Complete with store credit' : pay === 'CARD' ? `Charge ${money(due)} on reader` : pay === 'CASH' ? `Take cash ${money(due)}` : `Confirm UPI ${money(due)}`}
         </button>
         {overCap && <span className="small" style={{ color: 'var(--warn-ink)' }}>Front desk can discount up to {staffCap}%. Ask the club admin for more.</span>}
       </aside>
       <Modal open={!!stringFor} onClose={() => setStringFor(null)} title="Add stringing">
+        {stringStock.length > 0 && (
+          <Field label="String from stock" hint="Leave as custom if player brought their own">
+            <select value={stringForm.stringVariantId} onChange={(e) => {
+              const sv = stringStock.find((x) => x.id === e.target.value);
+              setStringForm({ ...stringForm, stringVariantId: e.target.value, stringName: sv ? sv.product.name : stringForm.stringName, metres: sv ? (sv.unit === 'm' ? 11 : 1) : 0 });
+            }}>
+              <option value="">Player’s own / custom</option>
+              {stringStock.map((s) => <option key={s.id} value={s.id}>{s.product.name} {optText(s.options)} ({s.stock} {s.unit === 'm' ? 'm' : 'left'})</option>)}
+            </select>
+          </Field>
+        )}
         <Field label="String"><input value={stringForm.stringName} onChange={(e) => setStringForm({ ...stringForm, stringName: e.target.value })} placeholder="Yonex BG80" /></Field>
         <Field label="Tension"><input value={stringForm.tension} onChange={(e) => setStringForm({ ...stringForm, tension: e.target.value })} placeholder="26 lbs" /></Field>
         <button className="btn primary" disabled={!stringForm.stringName || !stringForm.tension} onClick={() => {
-          setCart((c) => c.map((x) => (x.key === stringFor ? { ...x, stringing: { ...stringForm } } : x)));
+          const payload = { stringName: stringForm.stringName, tension: stringForm.tension, ...(stringForm.stringVariantId && { stringVariantId: stringForm.stringVariantId, metres: Number(stringForm.metres) || 11 }) };
+          setCart((c) => c.map((x) => (x.key === stringFor ? { ...x, stringing: payload } : x)));
           setStringFor(null);
         }}>Add to sale</button>
       </Modal>
@@ -208,16 +283,6 @@ export default function POS() {
           <Field label="Reason"><input className="input" value={discount.reason} maxLength={60} placeholder="Staff, loyalty, damaged box…" onChange={(e) => setDiscount({ ...discount, reason: e.target.value })} /></Field>
           {overCap && <span className="small" style={{ color: 'var(--warn-ink)' }}>That’s over your {staffCap}% limit.</span>}
           <div className="row"><button className="btn primary" onClick={() => setDiscountOpen(false)}>Apply</button><button className="btn" onClick={() => { setDiscount({ mode: 'percent', value: '', reason: '' }); setDiscountOpen(false); }}>Remove discount</button></div>
-        </div>
-      </Modal>
-      <Modal open={splitOpen} onClose={() => setSplitOpen(false)} title={`Split ${money(total)}`}>
-        <div className="stack" style={{ gap: 12 }}>
-          {['CARD', 'CASH', ...(membersOn && member ? ['ACCOUNT'] : [])].map((m) => (
-            <Field key={m} label={m === 'ACCOUNT' ? 'To member account' : titleCase(m)}><input className="input" inputMode="decimal" value={split[m] || ''} onChange={(e) => setSplit({ ...split, [m]: e.target.value })} placeholder="0.00" /></Field>
-          ))}
-          <div className={'banner' + (splitSum === total ? ' info' : '')}>{splitSum === total ? 'The amounts add up.' : splitSum < total ? `${money(total - splitSum)} still to allocate` : `${money(splitSum - total)} too much`}</div>
-          <button className="btn small" style={{ alignSelf: 'flex-start' }} onClick={() => { const rest = total - Object.entries(split).filter(([k]) => k !== 'CASH').reduce((s, [, v]) => s + (v ? toCents(v) : 0), 0); setSplit({ ...split, CASH: (Math.max(rest, 0) / 100).toFixed(2) }); }}>Put the rest in cash</button>
-          <div className="row"><button className="btn primary" disabled={splitSum !== total || Object.values(split).filter((v) => v && toCents(v) > 0).length < 2} onClick={() => { setPay('SPLIT'); setSplitOpen(false); }}>Use this split</button><button className="btn" onClick={() => { setPay('CARD'); setSplit({}); setSplitOpen(false); }}>Cancel</button></div>
         </div>
       </Modal>
       <Modal open={heldOpen} onClose={() => setHeldOpen(false)} title="Held sales">
@@ -234,9 +299,19 @@ export default function POS() {
         {done && (
           <div className="stack" style={{ gap: 12, minWidth: 'min(380px, 80vw)' }}>
             <strong style={{ fontSize: 20 }}>{done.number} · {money(done.totalCents)}</strong>
-            <span className="muted">{done.paymentMethod === 'SPLIT' ? 'Paid by split payment' : done.paymentMethod === 'ACCOUNT' ? 'Charged to the member account' : 'Paid'}{done.discountCents ? ` · ${money(done.discountCents)} discount` : ''}</span>
+            <span className="muted">{done.paymentRef === 'store_credit' ? 'Paid with store credit' : done.paymentMethod === 'UPI' ? 'Paid by UPI' : done.paymentMethod === 'CASH' ? 'Paid by cash' : done.paymentMethod === 'CARD' ? 'Paid by card' : 'Paid'}{done.discountCents ? ` · ${money(done.discountCents)} discount` : ''}</span>
             <div className="row"><a className="btn primary" href={`/club/${clubId}/receipt/${done.id}`} target="_blank" rel="noreferrer">Print receipt</a><button className="btn" onClick={() => setDone(null)}>New sale</button></div>
           </div>
+        )}
+      </Modal>
+      <Modal open={!!availCheck} onClose={() => setAvailCheck(null)} title={availCheck ? `Availability · ${availCheck.title}` : ''}>
+        {availCheck && (
+          <VenueAvailability
+            clubId={clubId}
+            productId={availCheck.productId}
+            variantId={availCheck.variantId}
+            excludeLocationId={perLocation ? loc : undefined}
+          />
         )}
       </Modal>
       {toast}

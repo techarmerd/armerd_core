@@ -9,6 +9,7 @@ import { fxRates, toInr } from '../lib/fx.js';
 import { computePeriod, weekStart, parseWeek, weekLabel, makePayout } from '../lib/finance.js';
 import { getSlabs, checkSlabs, DEFAULT_SLABS, SLAB_KEY } from '../lib/commission.js';
 import { getClubModules, setClubModules, MODULE_LABELS } from '../lib/features.js';
+import { cityKey, getDisabledMarkets, setCityEnabled, clearMarketsCache } from '../lib/markets.js';
 import { toCsv, sendCsv } from '../lib/csv.js';
 
 const r = Router();
@@ -18,12 +19,29 @@ const reason = (req) => {
 
 // ================= Markets =================
 r.get('/markets', async (_req, res) => {
-  const [markets, clubs] = await Promise.all([prisma.market.findMany({ orderBy: { name: 'asc' } }), prisma.club.findMany({ select: { country: true, city: true, status: true, currency: true } })]);
+  const [markets, clubs, disabled] = await Promise.all([
+    prisma.market.findMany({ orderBy: { name: 'asc' } }),
+    prisma.club.findMany({ select: { country: true, city: true, status: true, currency: true } }),
+    getDisabledMarkets()
+  ]);
   res.json(markets.map((m) => {
     const here = clubs.filter((c) => c.country === m.code);
-    const cities = {};
-    for (const c of here) cities[c.city || 'Unknown'] = (cities[c.city || 'Unknown'] || 0) + 1;
-    return { ...m, clubs: here.length, liveClubs: here.filter((c) => c.status === 'LIVE').length, cities: Object.entries(cities).map(([city, n]) => ({ city, clubs: n })), mismatched: here.filter((c) => c.currency !== m.currency).length };
+    const cityMap = new Map();
+    for (const c of here) {
+      const name = (c.city || '').trim() || 'Unknown';
+      const k = name.toLowerCase();
+      const entry = cityMap.get(k) || {
+        city: name,
+        clubs: 0,
+        liveClubs: 0,
+        enabled: c.city ? !disabled.cities.has(cityKey(m.code, name)) : true
+      };
+      entry.clubs += 1;
+      if (c.status === 'LIVE') entry.liveClubs += 1;
+      cityMap.set(k, entry);
+    }
+    const cities = [...cityMap.values()].sort((a, b) => a.city.localeCompare(b.city));
+    return { ...m, clubs: here.length, liveClubs: here.filter((c) => c.status === 'LIVE').length, cities, mismatched: here.filter((c) => c.currency !== m.currency).length };
   }));
 });
 
@@ -37,6 +55,7 @@ r.post('/markets', needs('markets'), async (req, res) => {
   const b = parse(marketSchema.extend({ code: z.string().trim().length(2).transform((s) => s.toUpperCase()) }), req.body);
   if (await prisma.market.findUnique({ where: { code: b.code } })) throw badRequest('That country is already a market.');
   const m = await prisma.market.create({ data: b });
+  clearMarketsCache();
   await audit(req, { action: 'admin.market_added', target: `${b.name} (${b.code})` });
   res.status(201).json(m);
 });
@@ -48,8 +67,19 @@ r.put('/markets/:code', needs('markets'), async (req, res) => {
   const m = await prisma.market.findUnique({ where: { code: req.params.code.toUpperCase() } });
   if (!m) throw notFound('Market not found');
   const updated = await prisma.market.update({ where: { code: m.code }, data: b });
+  clearMarketsCache();
   await audit(req, { action: 'admin.market_edited', target: m.code, data: Object.fromEntries(Object.keys(b).filter((k) => b[k] !== m[k]).map((k) => [k, { from: m[k], to: b[k] }])) });
   res.json(updated);
+});
+
+r.put('/markets/:code/cities', needs('markets'), async (req, res) => {
+  reason(req);
+  const m = await prisma.market.findUnique({ where: { code: req.params.code.toUpperCase() } });
+  if (!m) throw notFound('Market not found');
+  const b = parse(z.object({ city: z.string().trim().min(1), enabled: z.boolean() }), req.body);
+  await setCityEnabled(m.code, b.city, b.enabled);
+  await audit(req, { action: b.enabled ? 'admin.city_enabled' : 'admin.city_disabled', target: `${b.city} (${m.code})`, data: { city: b.city, country: m.code, enabled: b.enabled, reason: req.adminReason } });
+  res.json({ ok: true, city: b.city, country: m.code, enabled: b.enabled });
 });
 
 // ================= Settings =================
@@ -83,7 +113,8 @@ r.put('/modules', needs('settings'), async (req, res) => {
   const b = parse(z.object({
     orders: z.boolean().optional(),
     members: z.boolean().optional(),
-    onlineStore: z.boolean().optional()
+    onlineStore: z.boolean().optional(),
+    locations: z.boolean().optional()
   }), req.body);
   const before = await getClubModules();
   const after = await setClubModules(b);

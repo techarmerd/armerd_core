@@ -5,10 +5,13 @@
   "scripts": {
     "setup": "npm --prefix server install && npm --prefix web install",
     "db:up": "docker compose up -d",
-    "db:init": "npm --prefix server run db:deploy && npm --prefix server run db:seed",
+    "db:init": "npm --prefix server run db:deploy && npm --prefix server run db:seed -- --allow-demo-data",
     "db:reset": "npm --prefix server run db:reset",
     "dev": "node scripts/dev.js",
     "build": "npm --prefix web run build",
     "start": "npm --prefix server start"
+  },
+  "engines": {
+    "node": "22.x"
   }
 }

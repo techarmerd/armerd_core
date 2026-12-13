@@ -22,6 +22,9 @@ import opsAdmin from './adminOps.js';
 import { commissionFor, checkList, getSlabs } from '../lib/commission.js';
 import { clubOrderRows } from '../lib/finance.js';
 import { ALLOWED_SPORTS, ensureClubCategories } from '../lib/taxonomy.js';
+import { TIMEZONE, DELIVERY_FEE, slugifyClub, ensureStringingService } from '../lib/clubBootstrap.js';
+import { saveClubUpiQr, deleteClubUpiQr, removeFile } from '../lib/storage.js';
+import { convertClubToInr } from '../lib/currency.js';
 
 const r = Router();
 r.use(requireAdmin);
@@ -152,22 +155,26 @@ r.post('/clubs', needs('clubs'), async (req, res) => {
   const b = parse(createClubSchema, req.body);
   const market = await prisma.market.findUnique({ where: { code: b.country.toUpperCase() } });
   if (!market) throw badRequest('Armerd does not operate in that country yet. Add it under Markets first.');
-  let slug = slugify(b.name + '-' + b.city), n = 2;
-  while (await prisma.club.findUnique({ where: { slug } })) slug = slugify(b.name + '-' + b.city) + '-' + n++;
+  const baseSlug = slugifyClub(b.name + '-' + b.city, slugifyClub(b.name, 'club'));
+  let slug = baseSlug, n = 2;
+  while (await prisma.club.findUnique({ where: { slug } })) slug = `${baseSlug}-${n++}`.slice(0, 48);
   const S = await getSettings();
   const geo = await geocodePostcode(market.code, b.postcode);
-  let owner = await prisma.user.findUnique({ where: { email: b.ownerEmail } });
+  let owner = await prisma.user.findUnique({ where: { email: b.ownerEmail }, include: { rider: { select: { id: true } } } });
   let temp = null;
-  if (owner && (owner.isAdmin)) throw badRequest('That email belongs to an Armerd team account.');
+  if (owner?.isAdmin) throw badRequest('That email belongs to an Armerd team account.');
+  if (owner?.rider) throw badRequest('That email belongs to a delivery partner account. Use a different email.');
   if (!owner) { temp = tempPassword(); owner = await prisma.user.create({ data: { name: b.ownerName, email: b.ownerEmail, passwordHash: await bcrypt.hash(temp, 10) } }); }
   const club = await prisma.$transaction(async (tx) => {
     const c = await tx.club.create({ data: {
       slug, name: b.name, city: b.city, country: market.code, postcode: b.postcode, lat: geo?.lat ?? null, lng: geo?.lng ?? null, sports: b.sports,
-      status: b.status, currency: market.currency, taxRateBps: market.taxBps, deliveryRadiusMi: market.deliveryRadiusMi, returnWindowDays: S.defaultReturnWindowDays
+      status: b.status, currency: market.currency, taxRateBps: market.taxBps, deliveryRadiusMi: market.deliveryRadiusMi, returnWindowDays: S.defaultReturnWindowDays,
+      timezone: TIMEZONE[market.code] || 'UTC', shipFeeCents: DELIVERY_FEE[market.code] ?? 0
     } });
     await tx.location.create({ data: { clubId: c.id, name: 'Pro shop', isDefault: true } });
     await tx.clubStaff.create({ data: { clubId: c.id, userId: owner.id, role: 'OWNER' } });
     await ensureClubCategories(tx, c.id, b.sports);
+    await ensureStringingService(tx, c.id, market.currency);
     return c;
   }, { timeout: 15000 });
   await audit(req, { clubId: club.id, action: 'admin.club_created', target: club.name, data: { owner: b.ownerEmail } });
@@ -198,6 +205,39 @@ r.patch('/clubs/:id', needs('clubs'), async (req, res) => {
   const changed = Object.keys(b).filter((k) => JSON.stringify(b[k]) !== JSON.stringify(club[k]));
   await audit(req, { clubId: club.id, action: 'admin.club_edited', target: changed.join(', '), data: Object.fromEntries(changed.map((k) => [k, { from: club[k], to: b[k] }])) });
   res.json(updated);
+});
+
+r.post('/clubs/:id/upi-qr', needs('clubs'), async (req, res) => {
+  needReason(req);
+  const { dataUrl } = parse(z.object({ dataUrl: z.string().max(6_000_000) }), req.body);
+  const club = await prisma.club.findUnique({ where: { id: req.params.id } });
+  if (!club) throw notFound('Club not found');
+  const updated = await saveClubUpiQr(club, dataUrl);
+  await audit(req, { clubId: club.id, action: 'admin.club_upi_qr_updated', target: club.name });
+  res.json({ upiQrUrl: updated.upiQrUrl });
+});
+
+r.delete('/clubs/:id/upi-qr', needs('clubs'), async (req, res) => {
+  needReason(req);
+  const club = await prisma.club.findUnique({ where: { id: req.params.id } });
+  if (!club) throw notFound('Club not found');
+  await deleteClubUpiQr(club);
+  await audit(req, { clubId: club.id, action: 'admin.club_upi_qr_removed', target: club.name });
+  res.json({ ok: true });
+});
+
+r.post('/clubs/:id/convert-currency', needs('clubs'), async (req, res) => {
+  needReason(req);
+  const result = await convertClubToInr(req.params.id);
+  if (result.converted) {
+    await audit(req, {
+      clubId: result.club.id,
+      action: 'admin.club_currency_converted',
+      target: `${result.fromCurrency} -> ${result.toCurrency}`,
+      data: { ratio: result.ratio, ...result.updatedCounts }
+    });
+  }
+  res.json(result);
 });
 
 // A club's own commission: its own slabs for pickup and/or delivery (null = follow the platform slabs).
@@ -251,9 +291,10 @@ r.post('/clubs/:id/owner', needs('clubs'), async (req, res) => {
   const b = parse(z.object({ email: z.string().trim().toLowerCase().email(), name: z.string().trim().min(2).optional() }), req.body);
   const club = await prisma.club.findUnique({ where: { id: req.params.id } });
   if (!club) throw notFound('Club not found');
-  let user = await prisma.user.findUnique({ where: { email: b.email } });
+  let user = await prisma.user.findUnique({ where: { email: b.email }, include: { rider: { select: { id: true } } } });
   let temp = null;
   if (user?.isAdmin) throw badRequest('That email belongs to an Armerd team account.');
+  if (user?.rider) throw badRequest('That email belongs to a delivery partner account.');
   if (!user) {
     if (!b.name) throw badRequest('Enter their name so we can create the account');
     temp = tempPassword();
@@ -281,9 +322,13 @@ r.delete('/clubs/:id', needs('clubs'), async (req, res) => {
     throw badRequest('This club already has orders, purchase orders, disputes, or payouts and cannot be deleted. Pause the store instead.');
   }
 
-  const deletedOrphanUsers = await prisma.$transaction(async (tx) => {
-    const staffRows = await tx.clubStaff.findMany({ where: { clubId: club.id }, select: { userId: true } });
+  const { orphanEmails: deletedOrphanUsers, venueQrs } = await prisma.$transaction(async (tx) => {
+    const [staffRows, venueRows] = await Promise.all([
+      tx.clubStaff.findMany({ where: { clubId: club.id }, select: { userId: true } }),
+      tx.venue.findMany({ where: { clubId: club.id }, select: { upiQrUrl: true } })
+    ]);
     const staffUserIds = [...new Set(staffRows.map((s) => s.userId))];
+    const venueQrList = venueRows.map((v) => v.upiQrUrl).filter(Boolean);
 
     // Tier 1: leaf children referencing membership, variant, product, location, or club
     await Promise.all([
@@ -301,6 +346,7 @@ r.delete('/clubs/:id', needs('clubs'), async (req, res) => {
     ]);
     // Tier 2: intermediate parents
     await Promise.all([
+      tx.venue.deleteMany({ where: { clubId: club.id } }),
       tx.statement.deleteMany({ where: { clubId: club.id } }),
       tx.variant.deleteMany({ where: { clubId: club.id } }),
       tx.vendor.deleteMany({ where: { clubId: club.id } })
@@ -325,7 +371,7 @@ r.delete('/clubs/:id', needs('clubs'), async (req, res) => {
           email: true,
           rider: { select: { id: true } },
           _count: {
-            select: { addresses: true, notifications: true, staff: true, memberships: true, orders: true }
+            select: { addresses: true, notifications: true, staff: true, venues: true, memberships: true, orders: true }
           }
         }
       });
@@ -335,6 +381,7 @@ r.delete('/clubs/:id', needs('clubs'), async (req, res) => {
           u._count.addresses +
           u._count.notifications +
           u._count.staff +
+          u._count.venues +
           u._count.memberships +
           u._count.orders +
           (await tx.auditLog.count({ where: { actorId: u.id, OR: [{ clubId: null }, { clubId: { not: club.id } }] } }));
@@ -345,10 +392,12 @@ r.delete('/clubs/:id', needs('clubs'), async (req, res) => {
         }
       }
     }
-    return orphanEmails;
+    return { orphanEmails, venueQrs: venueQrList };
   }, { timeout: 30000 });
 
   await audit(req, { action: 'admin.club_deleted', target: club.name, data: { deletedClubId: club.id, slug: club.slug, deletedOrphanUsers } });
+  if (club.upiQrUrl) await removeFile(club.upiQrUrl);
+  for (const qr of venueQrs) await removeFile(qr);
   res.json({ ok: true, deletedClubId: club.id, deletedOrphanUsers });
 });
 
@@ -401,7 +450,7 @@ r.get('/orders/:id', async (req, res) => {
 
 r.post('/orders/:id/advance', needs('orders'), async (req, res) => {
   needReason(req);
-  const body = parse(z.object({ collectWith: z.enum(['CARD', 'CASH']).optional(), reason: z.string() }), req.body);
+  const body = parse(z.object({ collectWith: z.enum(['CARD', 'CASH', 'UPI', 'ACCOUNT']).optional(), reason: z.string() }), req.body);
   const o = await advanceOrder(req.params.id, { actorKind: 'ADMIN', actorName: actorName(req), collectWith: body.collectWith, note: 'by Armerd: ' + req.adminReason, manualReason: 'Armerd admin: ' + req.adminReason, canOverride: true });
   await audit(req, { clubId: o.clubId, action: 'admin.order_advanced', target: o.id });
   res.json({ ok: true });
@@ -481,7 +530,7 @@ r.post('/users/:id/suspend', needs('users'), async (req, res) => {
   const target = await prisma.user.findUnique({ where: { id: req.params.id } });
   if (!target) throw notFound('User not found');
   if (target.isAdmin && !can(req.user, 'team')) throw badRequest('Only a Super admin can suspend Armerd team accounts');
-  const u = await prisma.user.update({ where: { id: req.params.id }, data: { suspended } });
+  const u = await prisma.user.update({ where: { id: req.params.id }, data: { suspended, ...(suspended && { tokenVersion: { increment: 1 } }) } });
   await audit(req, { action: suspended ? 'admin.user_suspended' : 'admin.user_restored', target: u.email });
   res.json({ ok: true });
 });
@@ -493,7 +542,7 @@ r.post('/users/:id/reset-password', needs('users'), async (req, res) => {
   if (!u) throw notFound('User not found');
   if (u.isAdmin && !can(req.user, 'team')) throw badRequest('Only a Super admin can reset Armerd team passwords');
   const temp = tempPassword();
-  await prisma.user.update({ where: { id: u.id }, data: { passwordHash: await bcrypt.hash(temp, 10) } });
+  await prisma.user.update({ where: { id: u.id }, data: { passwordHash: await bcrypt.hash(temp, 10), tokenVersion: { increment: 1 } } });
   await audit(req, { action: 'admin.password_reset', target: u.email });
   res.json({ tempPassword: temp });
 });
@@ -541,7 +590,10 @@ r.delete('/team/:id', needs('team'), async (req, res) => {
   if (!u?.isAdmin) throw notFound('Team member not found');
   if (u.id === req.user.id) throw badRequest('You cannot remove your own admin access');
   if ((u.adminRole === 'SUPER' || !u.adminRole) && (await lastSuper(u.id))) throw badRequest('Armerd needs at least one Super admin');
-  await prisma.user.update({ where: { id: u.id }, data: { isAdmin: false, adminRole: null } });
+  await prisma.user.update({
+    where: { id: u.id },
+    data: { isAdmin: false, adminRole: null, totpSecret: null, totpEnabledAt: null, totpLastStep: null, recoveryCodes: null, mfaFails: 0, mfaLockUntil: null, tokenVersion: { increment: 1 } }
+  });
   await audit(req, { action: 'admin.team_removed', target: u.email });
   res.json({ ok: true });
 });

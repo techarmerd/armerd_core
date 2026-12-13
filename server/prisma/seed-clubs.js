@@ -31,7 +31,7 @@ function pickItems(sport, n, rand) {
   return out;
 }
 
-const CUR = { US: 'USD', IN: 'INR', GB: 'GBP', AU: 'AUD', CA: 'CAD' };
+const CUR = { US: 'INR', IN: 'INR', GB: 'GBP', AU: 'AUD', CA: 'CAD' };
 const FX_FROM_INR = { INR: 1, USD: 0.012, GBP: 0.0094, AU: 0.0182, AUD: 0.0182, CAD: 0.0164 };
 
 export async function seedClubs(db = prisma) {

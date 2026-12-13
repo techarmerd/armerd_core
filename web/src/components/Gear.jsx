@@ -12,30 +12,35 @@ export function gearKind({ sport = '', category = '', name = '' } = {}) {
   const has = (...w) => w.some((x) => t.includes(x));
   // "table tennis" must be checked before "tennis".
   const s = has('table tennis') ? 'tt' : has('squash') ? 'squash' : has('volley') ? 'volley' : has('cricket') ? 'cricket'
-    : has('football', 'soccer') ? 'football' : has('badminton') ? 'badminton' : has('padel') ? 'padel'
+    : has('football', 'soccer') ? 'football' : has('swim') ? 'swimming' : has('cycl', 'bike', 'bicycle') ? 'cycling'
+    : has('badminton') ? 'badminton' : has('padel') ? 'padel'
     : has('pickle') ? 'pickle' : has('basket') ? 'basket' : has('tennis') ? 'tennis' : '';
   // Non-gear categories are matched on the category alone, so e.g. "Ball bag" in Equipment stays a cone.
   const c = category.toLowerCase();
-  if (c.includes('apparel')) return 'shirt';
+  if (c.includes('apparel') || c.includes('swimwear')) return 'shirt';
   if (c.includes('bag') || c.includes('case')) return 'bag';
-  if (c.includes('protective')) return 'shield';
+  if (c.includes('protective') || c.includes('eyewear')) return 'shield';
   if (c.includes('equipment') || c.includes('hoop') || c.includes('table') || c.includes('robot')) return 'cone';
   if (c.includes('rubber')) return 'ttbat';
-  if (has('shoe', 'footwear', 'boot')) return 'shoe';
+  if (has('shoe', 'footwear', 'boot', 'spike')) return 'shoe';
   if (has('grip', 'glue', 'accessor')) return 'grip';
-  if (has('string') && !has('shuttle')) return 'reel';
   // Balls: match the word "ball(s)" (or Pickleballs / Basketballs) and "shuttle".
   if (c === 'pickleballs' || c === 'basketballs' || /\bballs?\b|shuttle/.test(t)) {
     if (/shuttle/.test(name.toLowerCase()) || s === 'badminton' || (s === '' && has('shuttle'))) return 'shuttle';
     return { pickle: 'pickleball', basket: 'basketball', tt: 'ttball', squash: 'squashball', cricket: 'cricketball', volley: 'volleyball', football: 'football' }[s] || 'tennisball';
   }
+  if (has('string') && !has('shuttle')) return 'reel';
   if (s === 'cricket') return 'cricketbat';
   if (s === 'tt') return 'ttbat';
-  return { squash: 'squash', volley: 'volleyball', football: 'football', basket: 'basketball', badminton: 'badminton', padel: 'padel', pickle: 'paddle' }[s] || 'tennis';
+  return { squash: 'squash', volley: 'volleyball', football: 'football', swimming: 'swimming', cycling: 'cycling', basket: 'basketball', badminton: 'badminton', padel: 'padel', pickle: 'paddle' }[s] || 'tennis';
 }
 
 // The hero illustration used for each sport (tiles, guides).
-export const SPORT_KIND = { Badminton: 'badminton', Pickleball: 'paddle', Padel: 'padel', Basketball: 'basketball', 'Table Tennis': 'ttbat' };
+export const SPORT_KIND = {
+  Badminton: 'badminton', Pickleball: 'paddle', Padel: 'padel', Basketball: 'basketball', 'Table Tennis': 'ttbat',
+  Squash: 'squash', Tennis: 'tennis', Cricket: 'cricketbat', Football: 'football', Volleyball: 'volleyball',
+  Swimming: 'swimming', Cycling: 'cycling'
+};
 
 const MAIN = 'var(--sc, #2446a8)';
 const DARK = '#15171c';
@@ -290,6 +295,26 @@ export function Gear({ kind, product, className = '', title }) {
           <polygon points="60,47 72.4,56 67.6,70.5 52.4,70.5 47.6,56" fill={DARK} />
           <path d="M60 47V30M72.4 56l16-5.3M67.6 70.5l10 13.8M52.4 70.5l-10 13.8M47.6 56l-16-5.3" stroke={DARK} strokeWidth="2.5" />
           {[[60, 24], [92, 48], [80, 90], [40, 90], [28, 48]].map(([x, y]) => <circle key={x + '-' + y} cx={x} cy={y} r="6" fill={DARK} />)}
+        </g>
+      );
+      break;
+    case 'swimming':
+      art = (
+        <g>
+          <path d="M18 56c0-8 7-13 18-13s16 6 24 6 13-6 24-6 18 5 18 13-7 13-18 13c-10 0-14-4-24-4s-14 4-24 4c-11 0-18-5-18-13Z" fill={DARK} />
+          <rect x="24" y="47" width="27" height="17" rx="8" fill={MAIN} stroke="#fff" strokeWidth="2.5" />
+          <rect x="69" y="47" width="27" height="17" rx="8" fill={MAIN} stroke="#fff" strokeWidth="2.5" />
+          <path d="M26 78c8 5 16 5 24 0s16-5 24 0 16 5 24 0" fill="none" stroke={MAIN} strokeWidth="3.5" strokeLinecap="round" />
+        </g>
+      );
+      break;
+    case 'cycling':
+      art = (
+        <g>
+          <circle cx="60" cy="60" r="36" fill="none" stroke={DARK} strokeWidth="5.5" />
+          <circle cx="60" cy="60" r="30" fill="none" stroke={MAIN} strokeWidth="3" />
+          <circle cx="60" cy="60" r="7" fill={MAIN} />
+          <path d="M60 28v64M28 60h64M37 37l46 46M83 37L37 83" stroke={DARK} strokeWidth="1.6" opacity=".6" />
         </g>
       );
       break;

@@ -16,7 +16,7 @@ function poSteps(po) {
   return FLOW.map((s, i) => ({ label: labels[s], state: i < idx ? 'done' : i === idx ? 'now' : '' }));
 }
 
-function PODetail({ po, onSend, onCancel, onReceive, busy }) {
+function PODetail({ po, currency, onSend, onCancel, onReceive, busy }) {
   const [receiveOpen, setReceiveOpen] = useState(false);
   const vendorLink = typeof window !== 'undefined' ? `${window.location.origin}/vendor/${po.accessToken}` : '';
   const canCancel = ['DRAFT', 'SENT', 'CONFIRMED'].includes(po.status);
@@ -41,10 +41,10 @@ function PODetail({ po, onSend, onCancel, onReceive, busy }) {
               <span>{l.qtyOrdered} × {l.name}</span>
               <span className="mono small muted">{l.variant?.sku}{l.qtyReceived > 0 ? ` · ${l.qtyReceived} received` : ''}</span>
             </span>
-            <span>{money(l.qtyOrdered * l.costCents)}</span>
+            <span>{money(l.qtyOrdered * l.costCents, currency)}</span>
           </div>
         ))}
-        <div className="kv"><strong>Total cost</strong><strong>{money(po.totalCostCents)}</strong></div>
+        <div className="kv"><strong>Total cost</strong><strong>{money(po.totalCostCents, currency)}</strong></div>
       </div>
       {po.status !== 'DRAFT' && po.status !== 'CANCELLED' && (
         <div className="card pad stack" style={{ background: '#faf9f5', gap: 6 }}>
@@ -178,7 +178,7 @@ function NewPOModal({ open, onClose, onCreated }) {
       <Field label="Note (optional)"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Rush this if you can" /></Field>
       <ErrorBox error={act.error} />
       <div className="spread">
-        <span className="small muted">{selected.length} item{selected.length === 1 ? '' : 's'} · {money(total)}</span>
+        <span className="small muted">{selected.length} item{selected.length === 1 ? '' : 's'} · {money(total, club.currency)}</span>
         <button className="btn accent" disabled={act.busy} onClick={submit}>{act.busy ? 'Creating…' : 'Create draft'}</button>
       </div>
     </Modal>
@@ -221,7 +221,7 @@ export default function Purchasing() {
               <button key={po.id} className={'listrow ' + (sel?.id === po.id ? 'on' : '')} onClick={() => setSelId(po.id)}>
                 <span className="stack" style={{ gap: 2, minWidth: 0 }}>
                   <strong><span className="mono">{po.number}</span> · {po.vendor.name}</strong>
-                  <span className="muted small">{po.lines.length} item{po.lines.length === 1 ? '' : 's'} · {money(po.totalCostCents)}</span>
+                  <span className="muted small">{po.lines.length} item{po.lines.length === 1 ? '' : 's'} · {money(po.totalCostCents, club.currency)}</span>
                 </span>
                 <span className="stack" style={{ gap: 4, alignItems: 'flex-end' }}>
                   <StatusPill status={po.status} />
@@ -230,7 +230,7 @@ export default function Purchasing() {
               </button>
             ))}
           </div>
-          {sel ? <PODetail po={sel} busy={act.busy} onSend={send} onCancel={cancel} onReceive={receive} /> : <div />}
+          {sel ? <PODetail po={sel} currency={club.currency} busy={act.busy} onSend={send} onCancel={cancel} onReceive={receive} /> : <div />}
         </div>
       )}
       <NewPOModal

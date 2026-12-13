@@ -1,6 +1,7 @@
 // Fast idempotent sync for Level 1 Sports, Level 2 CategoryTemplates (with Level 3 spec schemas),
 // and Level 3 Master CatalogItems across:
-//   Badminton, Pickleball, Padel, Basketball, Table Tennis.
+//   Badminton, Pickleball, Padel, Basketball, Table Tennis,
+//   Squash, Tennis, Cricket, Football, Volleyball, Swimming, Cycling.
 //   npm --prefix server run db:masters
 import { pathToFileURL } from 'node:url';
 import { prisma } from '../src/lib/db.js';

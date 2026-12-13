@@ -1,5 +1,6 @@
-// Armerd Master Equipment Catalogue — Game-Wise 3-Level Taxonomy across 5 Sports:
-//   Badminton, Pickleball, Padel, Basketball, Table Tennis.
+// Armerd Master Equipment Catalogue — Game-Wise 3-Level Taxonomy across 12 Sports:
+//   Badminton, Pickleball, Padel, Basketball, Table Tennis,
+//   Squash, Tennis, Cricket, Football, Volleyball, Swimming, Cycling.
 // Every item carries Level 1 Sport, Level 2 Subcategory, Level 3 Technical Specs, and Level 4 Variant Presets.
 
 const optsMatrix = (weights, grips, colours) => {
@@ -103,7 +104,54 @@ const PRESETS = {
     { options: { size: 'XL', colour: 'Navy' } }
   ],
   netSingle: [{ options: { pack: '1 net set', colour: 'Black' } }],
-  accPack: [{ options: { pack: 'Single', colour: 'Black', size: 'One size' } }]
+  accPack: [{ options: { pack: 'Single', colour: 'Black', size: 'One size' } }],
+  squashRacket: [
+    { options: { weight: '125 g', gripSize: 'Standard', colour: 'Black/Neon' } },
+    { options: { weight: '135 g', gripSize: 'Standard', colour: 'Black/Neon' } }
+  ],
+  squashBalls: [
+    { options: { pack: 'Box of 3', colour: 'Black (Double Yellow)' } },
+    { options: { pack: 'Box of 12', colour: 'Black (Double Yellow)' } }
+  ],
+  tennisRacket: [
+    { options: { weight: '300 g (unstrung)', gripSize: 'L2 (4 1/4")', colour: 'Signature' } },
+    { options: { weight: '300 g (unstrung)', gripSize: 'L3 (4 3/8")', colour: 'Signature' } }
+  ],
+  tennisBalls: [
+    { options: { pack: 'Can of 3', colour: 'Optic Yellow' } },
+    { options: { pack: 'Case of 24 cans', colour: 'Optic Yellow' } }
+  ],
+  tennisStrings: [
+    { options: { gauge: '1.25 mm (17g)', pack: '12m set', colour: 'Silver/Black' } },
+    { options: { gauge: '1.30 mm (16g)', pack: '12m set', colour: 'Silver/Black' } }
+  ],
+  cricketBat: [
+    { options: { weight: '1180 g', size: 'Short Handle (SH)' } },
+    { options: { weight: '1210 g', size: 'Short Handle (SH)' } }
+  ],
+  cricketBalls: [
+    { options: { colour: 'Red Leather', pack: 'Single' } },
+    { options: { colour: 'Red Leather', pack: 'Box of 6' } }
+  ],
+  footballSizes: [
+    { options: { size: 'Size 4', colour: 'White/Accent' } },
+    { options: { size: 'Size 5 (Official)', colour: 'White/Accent' } }
+  ],
+  volleyballSize: [{ options: { size: 'Size 5 (Official)', colour: 'Yellow/Blue' } }],
+  swimGoggles: [
+    { options: { colour: 'Smoke/Black', size: 'One size' } },
+    { options: { colour: 'Cobalt Mirrored', size: 'One size' } }
+  ],
+  swimCap: [
+    { options: { colour: 'Navy', size: 'Standard' } },
+    { options: { colour: 'Black', size: 'Standard' } }
+  ],
+  helmets: [
+    { options: { size: 'S (51–55 cm)', colour: 'Matte Black' } },
+    { options: { size: 'M (55–59 cm)', colour: 'Matte Black' } },
+    { options: { size: 'L (59–63 cm)', colour: 'Matte Black' } }
+  ],
+  cyclingPack: [{ options: { pack: '1 unit', colour: 'Black' } }]
 };
 
 const items = [];
@@ -126,7 +174,7 @@ const add = (sport, category, preset, rows, defaultAttrs = {}) => {
       suggestedCents: inrFromUsd(usdPrice),
       variants,
       attributes: { ...defaultAttrs, ...specOverrides },
-      allowStringing: sport === 'Badminton' && category === 'Rackets'
+      allowStringing: ['Badminton', 'Squash', 'Tennis'].includes(sport) && category === 'Rackets'
     });
   }
 };
@@ -511,6 +559,261 @@ add('Table Tennis', 'Accessories & Robots', 'accPack', [
   ['Donic', 'Edge Tape Pro Roll 5m', 8, 'All levels', { accessoryType: 'Side edge tape', material: 'Woven shock-absorbing fabric' }],
   ['Butterfly', 'Rubber Cleaner Foam & Sponge', 15, 'All levels', { accessoryType: 'Rubber cleaner foam & sponge', material: 'Anti-static aqueous foam' }],
   ['Stiga', 'Telescopic Ball Pickup Net', 28, 'All levels', { accessoryType: 'Ball picker / Hopper', material: 'Aluminum pole & nylon bag' }]
+]);
+
+// ============ 6. SQUASH ============
+
+add('Squash', 'Rackets', 'squashRacket', [
+  ['Tecnifibre', 'Carboflex 125 X-Top', 189, 'Pro', { headShape: 'Teardrop', balance: 'Even', material: 'Graphite / X-Top Aramid', headSize: '500 cm²' }],
+  ['Tecnifibre', 'Carboflex 130 Airshaft', 169, 'Advanced', { headShape: 'Teardrop', balance: 'Even', material: 'High Modulus Graphite', headSize: '500 cm²' }],
+  ['Dunlop', 'Sonic Core Revelation Pro', 179, 'Pro', { headShape: 'Closed throat / Traditional', balance: 'Head heavy', material: 'Sonic Core Infinergy', headSize: '490 cm²' }],
+  ['Dunlop', 'Hyperion TI Beginner', 59, 'Beginner', { headShape: 'Teardrop', balance: 'Head light', material: 'Titanium Alloy Graphite', headSize: '500 cm²' }],
+  ['Head', 'Speed 120 Slimbody', 165, 'Pro', { headShape: 'Teardrop', balance: 'Head heavy', material: 'Auxetic Graphene', headSize: '500 cm²' }]
+]);
+add('Squash', 'Squash balls', 'squashBalls', [
+  ['Dunlop', 'Pro Double Yellow Dot', 14, 'Pro', { dotSpeed: 'Double yellow dot (Pro)', wsfApproved: 'Yes' }],
+  ['Dunlop', 'Competition Single Yellow', 13, 'Intermediate', { dotSpeed: 'Single yellow dot (Club)', wsfApproved: 'Yes' }],
+  ['Dunlop', 'Progress Red Dot Balls', 12, 'Beginner', { dotSpeed: 'Red dot (Progression)', wsfApproved: 'Yes' }]
+]);
+add('Squash', 'Shoes', 'shoes', [
+  ['Asics', 'Blast FF 3', 135, 'Pro', { courtType: 'Indoor non-marking gum rubber', cushioning: 'FLYTEFOAM + TURNTRUSS' }],
+  ['Asics', 'Gel-Blade 8', 110, 'Intermediate', { courtType: 'Indoor non-marking gum rubber', cushioning: 'GEL + TPU TRUSSTIC' }],
+  ['Salming', 'Kobra 3 Squash', 140, 'Advanced', { courtType: 'Indoor non-marking gum rubber', cushioning: 'Recoil ERF + SoftFOAM' }]
+]);
+add('Squash', 'Grips', 'gripPack', [
+  ['Karakal', 'PU Super Grip Duo', 12, 'All levels', { gripType: 'Replacement grip', feel: 'Tacky' }],
+  ['Tecnifibre', 'Squash Dry Grip', 10, 'All levels', { gripType: 'Replacement grip', feel: 'Dry' }]
+]);
+add('Squash', 'Strings', 'tennisStrings', [
+  ['Tecnifibre', '305 Green 1.20mm', 15, 'Pro', { material: 'Multifilament', recommendedTension: '24–28 lbs' }],
+  ['Ashaway', 'SuperNick XL Titanium', 14, 'Advanced', { material: 'Multifilament', recommendedTension: '25–29 lbs' }]
+]);
+add('Squash', 'Bags', 'bag', [
+  ['Tecnifibre', 'Tour Endurance 9R Bag', 95, 'Pro', { bagType: 'Kit bag', capacity: '9-racket' }],
+  ['Dunlop', 'FX Performance 6-Racket Bag', 79, 'Intermediate', { bagType: 'Kit bag', capacity: '6-racket' }]
+]);
+add('Squash', 'Protective eyewear', 'accPack', [
+  ['Dunlop', 'I-Armor Protective Eyewear', 34, 'All levels', { lensType: 'Clear anti-fog', certification: 'WSF / ASTM F803' }],
+  ['Tecnifibre', 'Absolute Squash Eyewear', 32, 'All levels', { lensType: 'Clear anti-fog', certification: 'WSF / ASTM F803' }]
+]);
+add('Squash', 'Apparel', 'apparel', [
+  ['Tecnifibre', 'Team Cotton Stretch Tee', 32, 'All levels', { apparelType: 'Performance Tee', gender: 'Unisex' }],
+  ['Head', 'Club Performance Shorts', 36, 'All levels', { apparelType: 'Shorts', gender: 'Men' }]
+]);
+
+// ============ 7. TENNIS ============
+
+add('Tennis', 'Rackets', 'tennisRacket', [
+  ['Wilson', 'Blade 98 16x19 v9', 269, 'Pro', { headSize: '98 sq in', stringPattern: '16x19', material: 'Braided Graphite + Basalt' }],
+  ['Wilson', 'Clash 100 v2', 249, 'Intermediate', { headSize: '100 sq in', stringPattern: '16x19', material: 'FORTYFIVE Carbon' }],
+  ['Babolat', 'Pure Aero', 259, 'Pro', { headSize: '100 sq in', stringPattern: '16x19', material: 'NF2-Tech Flax Carbon' }],
+  ['Babolat', 'Pure Drive', 249, 'Advanced', { headSize: '100 sq in', stringPattern: '16x19', material: 'HTR System Graphite' }],
+  ['Head', 'Speed MP 2024', 259, 'Advanced', { headSize: '100 sq in', stringPattern: '16x19', material: 'Auxetic 2.0 Graphite' }],
+  ['Yonex', 'EZONE 100', 259, 'Intermediate', { headSize: '100 sq in', stringPattern: '16x19', material: '2G-Namd Speed Graphite' }]
+]);
+add('Tennis', 'Tennis balls', 'tennisBalls', [
+  ['Wilson', 'US Open Extra Duty', 6, 'Pro', { feltType: 'Extra Duty (Hard court)', itfApproved: 'Yes' }],
+  ['Penn', 'Championship Extra Duty', 5, 'All levels', { feltType: 'Extra Duty (Hard court)', itfApproved: 'Yes' }],
+  ['Babolat', 'Gold All-Court Balls', 6, 'Intermediate', { feltType: 'Regular Duty (Clay/Indoor)', itfApproved: 'Yes' }]
+]);
+add('Tennis', 'Shoes', 'shoes', [
+  ['Asics', 'Gel-Resolution 9', 150, 'Pro', { courtType: 'Hard / All-court', cushioning: 'DYNAWALL + Forefoot GEL' }],
+  ['Nike', 'Vapor Pro 2', 130, 'Advanced', { courtType: 'Hard / All-court', cushioning: 'Forefoot Zoom Air' }],
+  ['Barricade', 'Adidas Barricade 13', 150, 'Pro', { courtType: 'Hard / All-court', cushioning: 'REPETITOR midsole + Torsion' }],
+  ['Babolat', 'Jet Tere All-Court', 110, 'Beginner', { courtType: 'Hard / All-court', cushioning: 'KPRS-X heel cushion' }]
+]);
+add('Tennis', 'Strings', 'tennisStrings', [
+  ['Luxilon', 'ALU Power 125', 22, 'Pro', { material: 'Co-polyester', feel: 'Control' }],
+  ['Babolat', 'RPM Blast 125', 21, 'Pro', { material: 'Co-polyester', feel: 'Spin' }],
+  ['Wilson', 'NXT Comfort 16', 19, 'Intermediate', { material: 'Multifilament', feel: 'Comfort / Power' }]
+]);
+add('Tennis', 'Grips', 'gripPack', [
+  ['Wilson', 'Pro Overgrip 3-Pack', 7, 'All levels', { gripType: 'Overgrip', feel: 'Tacky' }],
+  ['Tourna', 'Original Dry Grip 3-Pack', 7, 'All levels', { gripType: 'Overgrip', feel: 'Dry absorb' }]
+]);
+add('Tennis', 'Bags', 'bag', [
+  ['Wilson', 'Super Tour 9-Pack Bag', 129, 'Pro', { bagType: 'Racket bag', capacity: '9-12 pack' }],
+  ['Babolat', 'Pure Aero 6-Pack Bag', 105, 'Intermediate', { bagType: 'Racket bag', capacity: '6-pack' }]
+]);
+add('Tennis', 'Apparel', 'apparel', [
+  ['Nike', 'Court Dri-FIT Advantage Polo', 65, 'All levels', { apparelType: 'Polo / Crew', gender: 'Men' }],
+  ['Nike', 'Court Victory 7" Shorts', 55, 'All levels', { apparelType: 'Shorts', gender: 'Men' }]
+]);
+add('Tennis', 'Accessories', 'accPack', [
+  ['Wilson', 'Pro Feel Vibration Dampener', 6, 'All levels', { accessoryType: 'Vibration dampener' }],
+  ['Tourna', 'Ballport 80-Ball Hopper', 42, 'All levels', { accessoryType: 'Ball hopper / Basket' }]
+]);
+
+// ============ 8. CRICKET ============
+
+add('Cricket', 'Cricket bats', 'cricketBat', [
+  ['SG', 'Sunny Tonny Grade 1 English Willow', 320, 'Pro', { willow: 'English Willow', profile: 'Mid', handleType: 'Short handle (SH)' }],
+  ['SS', 'Master 5000 English Willow', 240, 'Advanced', { willow: 'English Willow', profile: 'Mid-to-low', handleType: 'Short handle (SH)' }],
+  ['MRF', 'Genius Grand Edition English Willow', 280, 'Pro', { willow: 'English Willow', profile: 'Low', handleType: 'Short handle (SH)' }],
+  ['Gray-Nicolls', 'Classic Kashmir Willow', 85, 'Beginner', { willow: 'Kashmir Willow', profile: 'Mid', handleType: 'Short handle (SH)' }]
+]);
+add('Cricket', 'Cricket balls', 'cricketBalls', [
+  ['SG', 'Test Red Leather Ball', 24, 'Pro', { ballType: '4-piece leather test/match', material: 'Alum-tanned Portuguese cork leather' }],
+  ['Kookaburra', 'Turf White Match Ball', 32, 'Pro', { ballType: '4-piece leather test/match', material: 'English hide 4-piece' }],
+  ['SG', 'Club 2-Piece Leather Ball', 14, 'Intermediate', { ballType: '2-piece leather club', material: 'Tanned hide' }]
+]);
+add('Cricket', 'Protective gear', 'gearSizes', [
+  ['SG', 'Test White Batting Gloves', 48, 'Pro', { gearType: 'Batting gloves', orientation: 'Right-hand' }],
+  ['SS', 'Superlite Batting Pads', 78, 'Advanced', { gearType: 'Batting pads', orientation: 'Right-hand' }],
+  ['Masuri', 'E Line Titanium Helmet', 135, 'Pro', { gearType: 'Helmet', orientation: 'Ambidextrous' }],
+  ['Gray-Nicolls', 'Pro Wicketkeeping Gloves', 65, 'Advanced', { gearType: 'Wicketkeeping gloves', orientation: 'Ambidextrous' }]
+]);
+add('Cricket', 'Shoes & Spikes', 'shoes', [
+  ['Asics', 'Gel-Peake 2 Turf', 98, 'Intermediate', { soleType: 'Rubber turf / All-rounder', material: 'Synthetic leather & rearfoot GEL' }],
+  ['Adidas', 'Howzat Full Spike', 120, 'Pro', { soleType: 'Full metal spikes', material: 'Breathable ripstop mesh + adiPRENE' }]
+]);
+add('Cricket', 'Kit bags', 'bag', [
+  ['SG', 'KLR Edition Wheelie Bag', 95, 'Pro', { bagType: 'Wheelie kit bag', capacity: 'Full kit (2+ bats)' }],
+  ['SS', 'Super Duffle Kit Bag', 68, 'Intermediate', { bagType: 'Duffle kit bag', capacity: 'Full kit (2+ bats)' }]
+]);
+add('Cricket', 'Apparel', 'apparel', [
+  ['Adidas', 'Club Whites Playing Shirt', 38, 'All levels', { apparelType: 'Whites shirt', gender: 'Men' }],
+  ['SG', 'Match Whites Trouser', 35, 'All levels', { apparelType: 'Whites trouser', gender: 'Men' }]
+]);
+add('Cricket', 'Accessories', 'accPack', [
+  ['SG', 'Chevron Bat Grip Pack', 8, 'All levels', { accessoryType: 'Bat grip & cone' }],
+  ['Gray-Nicolls', 'Wooden Knocking Mallet', 18, 'All levels', { accessoryType: 'Knocking mallet' }],
+  ['SG', 'Spring Return Wooden Stumps', 36, 'All levels', { accessoryType: 'Spring stumps & bails' }]
+]);
+
+// ============ 9. FOOTBALL ============
+
+add('Football', 'Footballs', 'footballSizes', [
+  ['Adidas', 'UCL Pro Match Ball', 145, 'Pro', { grade: 'FIFA Quality Pro match ball', construction: 'Thermally bonded seamless' }],
+  ['Nike', 'Flight Official Match Ball', 140, 'Pro', { grade: 'FIFA Quality Pro match ball', construction: 'Thermally bonded seamless' }],
+  ['Puma', 'Orbita 3 TB Club Match', 45, 'Intermediate', { grade: 'Club / Match replica', construction: 'Hybrid seamless' }],
+  ['Nivia', 'Shining Star Training Ball', 22, 'Beginner', { grade: 'Training ball', construction: 'Machine-stitched TPU' }]
+]);
+add('Football', 'Boots', 'shoes', [
+  ['Nike', 'Mercurial Vapor 15 Pro FG', 145, 'Pro', { surface: 'FG (Firm Ground)', material: 'Vaporposite+ knit & Zoom Air' }],
+  ['Adidas', 'Predator League FG', 110, 'Advanced', { surface: 'FG (Firm Ground)', material: 'Hybridfeel + Strikescale fins' }],
+  ['Puma', 'Future 7 Match TF', 95, 'Intermediate', { surface: 'TF (Turf)', material: 'FUZIONFIT adaptive mesh' }],
+  ['Nike', 'Tiempo Legend 10 Club IC', 72, 'Beginner', { surface: 'IC (Indoor Futsal)', material: 'FlyTouch synthetic leather' }]
+]);
+add('Football', 'Shin guards & Goalkeeper', 'gearSizes', [
+  ['Nike', 'Mercurial Lite Shin Guards', 28, 'Advanced', { gearType: 'Slip-in shin guards', latexCut: 'Carbon / EVA shield' }],
+  ['Adidas', 'Predator Training GK Gloves', 38, 'Intermediate', { gearType: 'Goalkeeper gloves', latexCut: 'Flat / Roll finger' }],
+  ['Reusch', 'Attrakt Freegel Gold GK Gloves', 95, 'Pro', { gearType: 'Goalkeeper gloves', latexCut: 'Negative cut latex' }]
+]);
+add('Football', 'Training equipment', 'accPack', [
+  ['SKLZ', '50-Pack Space Marker Cones', 24, 'All levels', { trainingType: 'Marker cones set' }],
+  ['Mitre', 'Mesh Team Training Bibs (10 Pack)', 35, 'All levels', { trainingType: 'Training bibs pack' }],
+  ['Nike', 'Essential Ball Pump & Needles', 14, 'All levels', { trainingType: 'Whistle & pump' }]
+]);
+add('Football', 'Bags', 'bag', [
+  ['Adidas', 'Tiro League Boot Bag', 24, 'All levels', { bagType: 'Boot bag' }],
+  ['Nike', 'Academy Team Backpack', 48, 'All levels', { bagType: 'Club backpack / Holdall' }]
+]);
+add('Football', 'Apparel', 'apparel', [
+  ['Nike', 'Dri-FIT Park VII Match Jersey', 28, 'All levels', { apparelType: 'Match Jersey', gender: 'Unisex' }],
+  ['Adidas', 'Tiro 24 Training Shorts', 30, 'All levels', { apparelType: 'Football Shorts', gender: 'Men' }],
+  ['Nike', 'Classic II Team Match Socks', 14, 'All levels', { apparelType: 'Over-the-knee Socks', gender: 'Unisex' }]
+]);
+
+// ============ 10. VOLLEYBALL ============
+
+add('Volleyball', 'Volleyballs', 'volleyballSize', [
+  ['Mikasa', 'V200W FIVB Official Match Ball', 95, 'Pro', { surface: 'Indoor FIVB match', material: 'Microfiber dimpled PU leather' }],
+  ['Molten', 'V5M5000 Flistatec Match Ball', 85, 'Pro', { surface: 'Indoor FIVB match', material: 'Microfiber dimpled PU leather' }],
+  ['Mikasa', 'V330W Club Indoor Ball', 48, 'Intermediate', { surface: 'Indoor club / training', material: 'Soft-touch composite' }],
+  ['Wilson', 'OPTX AVP Tour Beach Ball', 75, 'Pro', { surface: 'Beach volleyball', material: 'Stitched synthetic leather' }]
+]);
+add('Volleyball', 'Shoes', 'shoes', [
+  ['Asics', 'Sky Elite FF 2', 145, 'Pro', { courtType: 'Indoor wooden / Taraflex', cushioning: 'TWISTRUSS + FLYTEFOAM Propel' }],
+  ['Mizuno', 'Wave Lightning Z8', 145, 'Pro', { courtType: 'Indoor wooden / Taraflex', cushioning: 'Mizuno Enerzy Next' }],
+  ['Asics', 'Upcourt 5 Indoor', 72, 'Beginner', { courtType: 'Multi-indoor court', cushioning: 'Supportive mesh & EVA' }]
+]);
+add('Volleyball', 'Knee pads & Braces', 'gearSizes', [
+  ['Mizuno', 'T10 Plus Kneepads', 28, 'All levels', { gearType: 'Knee pads (pair)' }],
+  ['Asics', 'Gel Conform Kneepads', 32, 'Intermediate', { gearType: 'Knee pads (pair)' }],
+  ['McDavid', 'Forearm Passing Sleeves', 24, 'All levels', { gearType: 'Forearm passing sleeves' }]
+]);
+add('Volleyball', 'Nets & Training', 'netSingle', [
+  ['Mikasa', 'Tournament Steel Cable Net', 120, 'Pro', { equipmentType: 'FIVB competition net' }],
+  ['Wilson', 'AVP Portable Grass & Beach Set', 145, 'Intermediate', { equipmentType: 'Beach boundary & net set' }]
+]);
+add('Volleyball', 'Apparel', 'apparel', [
+  ['Mizuno', 'Vortex V2 Spandex 4" Shorts', 30, 'All levels', { apparelType: 'Spandex / Court Shorts', gender: 'Women' }],
+  ['Asics', 'Team Performance Volley Jersey', 34, 'All levels', { apparelType: 'Match Jersey', gender: 'Unisex' }]
+]);
+add('Volleyball', 'Bags', 'bag', [
+  ['Mikasa', '6-Ball Tube Bag with Strap', 38, 'All levels', { bagType: '6-ball tube carrier' }]
+]);
+
+// ============ 11. SWIMMING ============
+
+add('Swimming', 'Goggles', 'swimGoggles', [
+  ['Speedo', 'Fastskin Pure Focus Mirror', 75, 'Pro', { usage: 'Racing low-profile', lensTint: 'Mirrored' }],
+  ['Speedo', 'Vanquisher 2.0 Mirrored', 26, 'Intermediate', { usage: 'Lap training / Anti-fog', lensTint: 'Mirrored' }],
+  ['Arena', 'Cobra Ultra Swipe Mirror', 72, 'Pro', { usage: 'Racing low-profile', lensTint: 'Mirrored' }],
+  ['TYR', 'Special Ops 2.0 Polarized', 36, 'Advanced', { usage: 'Open water wide-vision', lensTint: 'Smoke / UV' }]
+]);
+add('Swimming', 'Swimwear', 'apparel', [
+  ['Speedo', 'Endurance+ Pro Jammer', 48, 'All levels', { style: 'Racing jammer', fabric: '100% Chlorine-resistant PBT', gender: 'Men' }],
+  ['Arena', 'One Biglogo One-Piece Suit', 68, 'Intermediate', { style: 'One-piece training swimsuit', fabric: '100% Chlorine-resistant PBT', gender: 'Women' }],
+  ['TYR', 'Durafast Elite Swim Brief', 42, 'Advanced', { style: 'Brief', fabric: '100% Chlorine-resistant PBT', gender: 'Men' }]
+]);
+add('Swimming', 'Swim caps', 'swimCap', [
+  ['Speedo', 'Elastomeric Long-Hair Silicone Cap', 18, 'All levels', { material: 'Long-hair silicone' }],
+  ['Arena', '3D Ultra Molded Racing Cap', 28, 'Pro', { material: 'Molded dome racing silicone' }],
+  ['TYR', 'Classic Silicone Swim Cap', 14, 'Beginner', { material: '100% Silicone' }]
+]);
+add('Swimming', 'Training equipment', 'gearSizes', [
+  ['Arena', 'Powerfin Pro Swim Fins', 65, 'Pro', { equipmentType: 'Short-blade swim fins' }],
+  ['Speedo', 'Team Pull Buoy EVA', 22, 'All levels', { equipmentType: 'Pull buoy' }],
+  ['Speedo', 'Team Kickboard', 24, 'Beginner', { equipmentType: 'Kickboard' }],
+  ['Finis', 'Agility Floating Hand Paddles', 28, 'Intermediate', { equipmentType: 'Hand paddles' }]
+]);
+add('Swimming', 'Bags & Towels', 'bag', [
+  ['Speedo', 'Deluxe Ventilated Mesh Bag', 22, 'All levels', { itemType: 'Mesh gear bag' }],
+  ['Arena', 'Spiky III Backpack 45L', 75, 'Advanced', { itemType: 'Waterproof team backpack' }],
+  ['Speedo', 'Sports Chamois Quick-Dry Towel', 18, 'All levels', { itemType: 'Quick-dry chamois / Microfiber towel' }]
+]);
+add('Swimming', 'Accessories', 'accPack', [
+  ['Speedo', 'Biofuse Earplugs & Nose Clip Set', 14, 'All levels', { accessoryType: 'Earplugs & nose clip' }],
+  ['Arena', 'Anti-Fog Spray 35ml', 12, 'All levels', { accessoryType: 'Anti-fog lens spray' }]
+]);
+
+// ============ 12. CYCLING ============
+
+add('Cycling', 'Helmets', 'helmets', [
+  ['Giro', 'Synthe II MIPS Road Helmet', 195, 'Pro', { discipline: 'Road aero', safetyTech: 'MIPS / Rotational protection' }],
+  ['Specialized', 'Align II MIPS Helmet', 58, 'Beginner', { discipline: 'Urban / Commuter', safetyTech: 'MIPS / Rotational protection' }],
+  ['POC', 'Tectal Race SPIN / MIPS', 210, 'Pro', { discipline: 'MTB trail', safetyTech: 'MIPS / Rotational protection' }]
+]);
+add('Cycling', 'Cycling shoes', 'shoes', [
+  ['Shimano', 'RC3 Road BOA Shoes', 125, 'Intermediate', { cleatSystem: '3-bolt SPD-SL (Road)', closure: 'BOA + Velcro' }],
+  ['Specialized', 'Torch 1.0 Road Shoes', 110, 'Beginner', { cleatSystem: '3-bolt SPD-SL (Road)', closure: 'BOA + Velcro' }],
+  ['Giro', 'Rumble VR Trail SPD Shoes', 95, 'Intermediate', { cleatSystem: '2-bolt SPD (MTB / Gravel / Spin)', closure: 'Laces / Ratchet' }]
+]);
+add('Cycling', 'Apparel', 'apparel', [
+  ['Castelli', 'Competizione 2 Jersey', 95, 'Advanced', { apparelType: 'Short-sleeve jersey', gender: 'Men' }],
+  ['Rapha', 'Core Padded Bib Shorts', 135, 'Pro', { apparelType: 'Padded bib shorts', gender: 'Men' }],
+  ['Pearl Izumi', 'Quest Barrier Wind Vest', 75, 'Intermediate', { apparelType: 'Wind vest / Gilet', gender: 'Unisex' }]
+]);
+add('Cycling', 'Gloves & Eyewear', 'gearSizes', [
+  ['Giro', 'Bravo II Gel Fingerless Gloves', 28, 'All levels', { itemType: 'Half-finger padded gloves' }],
+  ['Oakley', 'Sutro Lite Prizm Road Eyewear', 185, 'Pro', { itemType: 'Performance wrap sunglasses' }]
+]);
+add('Cycling', 'Lights & Locks', 'cyclingPack', [
+  ['Cateye', 'AMPP 800 USB Front Light', 62, 'Intermediate', { itemType: 'USB rechargeable front light', lumens: '800 lm' }],
+  ['Garmin', 'Varia RTL515 Rear Radar Light', 199, 'Pro', { itemType: 'Rear radar / Tail light', lumens: '65 lm + Radar' }],
+  ['Kryptonite', 'Evolution Mini-7 U-Lock', 82, 'All levels', { itemType: 'Hardened U-lock / Folding lock', lumens: 'Sold Secure Gold' }]
+]);
+add('Cycling', 'Bottles & Repair', 'cyclingPack', [
+  ['Specialized', 'Purist 22oz Water Bottle & Cage', 22, 'All levels', { itemType: 'Water bottle & cage' }],
+  ['Topeak', 'JoeBlow Sport III Floor Pump', 55, 'All levels', { itemType: 'Floor track pump' }],
+  ['Crankbrothers', 'M19 Multi-Tool', 34, 'All levels', { itemType: 'Multi-tool & tire levers' }],
+  ['Muc-Off', 'Dry Ceramic Chain Lube 120ml', 18, 'All levels', { itemType: 'Chain lube & degreaser' }]
+]);
+add('Cycling', 'Bags & Storage', 'bag', [
+  ['Topeak', 'Aero Wedge Pack Saddle Bag', 28, 'All levels', { bagType: 'Saddle tool bag' }],
+  ['CamelBak', 'M.U.L.E. 12 Hydration Pack', 135, 'Advanced', { bagType: 'Hydration backpack' }]
 ]);
 
 export const MASTER_CATALOG = items.map((i) => ({

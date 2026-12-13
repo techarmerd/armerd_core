@@ -49,7 +49,7 @@ export function useReorder() {
   const [toast, showToast] = useToast();
   const reorder = (orderId) => act.run(async () => {
     const r = await post(`/me/orders/${orderId}/reorder`, {});
-    for (const l of r.lines) add(l.clubSlug, l.clubName, { variantId: l.variantId, qty: l.qty, name: l.name, brand: l.brand, options: l.options, priceCents: l.priceCents });
+    for (const l of r.lines) add(l.clubSlug, l.clubName, { variantId: l.variantId, qty: l.qty, maxStock: l.inStock, name: l.name, brand: l.brand, options: l.options, priceCents: l.priceCents });
     if (!r.lines.length) { showToast('Nothing from that order is available right now'); return; }
     if (r.unavailable.length) showToast(`Added to your cart. Not available: ${r.unavailable.map((u) => u.name).join(', ')}`);
     nav('/cart');

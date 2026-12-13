@@ -1,4 +1,6 @@
-// 3-Level Taxonomy Definitions (Badminton, Pickleball, Padel, Basketball, Table Tennis)
+// 3-Level Taxonomy Definitions:
+//   Badminton, Pickleball, Padel, Basketball, Table Tennis,
+//   Squash, Tennis, Cricket, Football, Volleyball, Swimming, Cycling.
 // Level 1: Sport categories
 // Level 2: Equipment subcategories (per sport)
 // Level 3: Equipment specifications (attributes schema) + SKU variant axes (variantOptions)
@@ -8,7 +10,14 @@ export const SPORTS = [
   { slug: 'pickleball', name: 'Pickleball', sortOrder: 2 },
   { slug: 'padel', name: 'Padel', sortOrder: 3 },
   { slug: 'basketball', name: 'Basketball', sortOrder: 4 },
-  { slug: 'table-tennis', name: 'Table Tennis', sortOrder: 5 }
+  { slug: 'table-tennis', name: 'Table Tennis', sortOrder: 5 },
+  { slug: 'squash', name: 'Squash', sortOrder: 6 },
+  { slug: 'tennis', name: 'Tennis', sortOrder: 7 },
+  { slug: 'cricket', name: 'Cricket', sortOrder: 8 },
+  { slug: 'football', name: 'Football', sortOrder: 9 },
+  { slug: 'volleyball', name: 'Volleyball', sortOrder: 10 },
+  { slug: 'swimming', name: 'Swimming', sortOrder: 11 },
+  { slug: 'cycling', name: 'Cycling', sortOrder: 12 }
 ];
 
 export const slugifyCategory = (name) =>
@@ -580,6 +589,587 @@ export const CATEGORY_TEMPLATES = [
       { key: 'material', label: 'Material', placeholder: 'e.g. ABS chassis / Foam / Woven velour' }
     ],
     variantOptions: ['pack', 'colour', 'size']
+  },
+
+  // ============ 6. SQUASH ============
+  {
+    sport: 'Squash',
+    slug: 'rackets',
+    name: 'Rackets',
+    sortOrder: 1,
+    allowStringingDefault: true,
+    attributes: [
+      { key: 'headShape', label: 'Head shape', options: ['Teardrop', 'Closed throat / Traditional'] },
+      { key: 'balance', label: 'Balance', options: ['Head heavy', 'Even', 'Head light'] },
+      { key: 'material', label: 'Material', placeholder: 'e.g. Carboflex / HM Graphite' },
+      { key: 'headSize', label: 'Head size (cm²)', placeholder: 'e.g. 500 cm²' }
+    ],
+    variantOptions: ['weight', 'gripSize', 'colour']
+  },
+  {
+    sport: 'Squash',
+    slug: 'squash-balls',
+    name: 'Squash balls',
+    sortOrder: 2,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'dotSpeed', label: 'Speed rating', options: ['Double yellow dot (Pro)', 'Single yellow dot (Club)', 'Red dot (Progression)', 'Blue dot (Beginner)'] },
+      { key: 'wsfApproved', label: 'WSF approved', options: ['Yes', 'No'] }
+    ],
+    variantOptions: ['pack', 'colour']
+  },
+  {
+    sport: 'Squash',
+    slug: 'shoes',
+    name: 'Shoes',
+    sortOrder: 3,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'courtType', label: 'Sole type', options: ['Indoor non-marking gum rubber', 'Multi-indoor court'] },
+      { key: 'cushioning', label: 'Cushioning', placeholder: 'e.g. GEL / Mizuno Enerzy' }
+    ],
+    variantOptions: ['size', 'colour']
+  },
+  {
+    sport: 'Squash',
+    slug: 'grips',
+    name: 'Grips',
+    sortOrder: 4,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'gripType', label: 'Grip type', options: ['Replacement grip', 'Overgrip'] },
+      { key: 'feel', label: 'Feel', options: ['Tacky', 'Dry', 'Cushioned'] }
+    ],
+    variantOptions: ['pack', 'colour']
+  },
+  {
+    sport: 'Squash',
+    slug: 'strings',
+    name: 'Strings',
+    sortOrder: 5,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'material', label: 'Material', options: ['Multifilament', 'Polyester'] },
+      { key: 'recommendedTension', label: 'Recommended tension', placeholder: 'e.g. 24–28 lbs' }
+    ],
+    variantOptions: ['gauge', 'pack', 'colour']
+  },
+  {
+    sport: 'Squash',
+    slug: 'bags',
+    name: 'Bags',
+    sortOrder: 6,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'bagType', label: 'Bag style', options: ['Kit bag', 'Backpack', 'Tour duffle'] },
+      { key: 'capacity', label: 'Capacity', options: ['2-racket', '6-racket', '9-racket'] }
+    ],
+    variantOptions: ['colour', 'size']
+  },
+  {
+    sport: 'Squash',
+    slug: 'protective-eyewear',
+    name: 'Protective eyewear',
+    sortOrder: 7,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'lensType', label: 'Lens', options: ['Clear anti-fog', 'Tinted UV'] },
+      { key: 'certification', label: 'Certification', options: ['WSF / ASTM F803', 'Club standard'] }
+    ],
+    variantOptions: ['size', 'colour']
+  },
+  {
+    sport: 'Squash',
+    slug: 'apparel',
+    name: 'Apparel',
+    sortOrder: 8,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'apparelType', label: 'Garment type', options: ['Performance Tee', 'Polo', 'Shorts', 'Skort', 'Socks'] },
+      { key: 'gender', label: 'Fit', options: ['Unisex', 'Men', 'Women'] }
+    ],
+    variantOptions: ['size', 'colour']
+  },
+
+  // ============ 7. TENNIS ============
+  {
+    sport: 'Tennis',
+    slug: 'rackets',
+    name: 'Rackets',
+    sortOrder: 1,
+    allowStringingDefault: true,
+    attributes: [
+      { key: 'headSize', label: 'Head size', options: ['97 sq in', '98 sq in', '100 sq in', '102+ sq in'] },
+      { key: 'stringPattern', label: 'String pattern', options: ['16x19', '18x20', '16x20'] },
+      { key: 'material', label: 'Material', placeholder: 'e.g. Graphite / Auxetic 2.0' }
+    ],
+    variantOptions: ['weight', 'gripSize', 'colour']
+  },
+  {
+    sport: 'Tennis',
+    slug: 'tennis-balls',
+    name: 'Tennis balls',
+    sortOrder: 2,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'feltType', label: 'Court felt', options: ['Extra Duty (Hard court)', 'Regular Duty (Clay/Indoor)', 'Pressureless training'] },
+      { key: 'itfApproved', label: 'ITF approved', options: ['Yes', 'No'] }
+    ],
+    variantOptions: ['pack', 'colour']
+  },
+  {
+    sport: 'Tennis',
+    slug: 'shoes',
+    name: 'Shoes',
+    sortOrder: 3,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'courtType', label: 'Court surface', options: ['Hard / All-court', 'Clay herringbone', 'Grass'] },
+      { key: 'cushioning', label: 'Cushioning', placeholder: 'e.g. Zoom Air / GEL' }
+    ],
+    variantOptions: ['size', 'colour']
+  },
+  {
+    sport: 'Tennis',
+    slug: 'strings',
+    name: 'Strings',
+    sortOrder: 4,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'material', label: 'Material', options: ['Co-polyester', 'Multifilament', 'Natural gut'] },
+      { key: 'feel', label: 'Characteristic', options: ['Spin', 'Control', 'Comfort / Power'] }
+    ],
+    variantOptions: ['gauge', 'pack', 'colour']
+  },
+  {
+    sport: 'Tennis',
+    slug: 'grips',
+    name: 'Grips',
+    sortOrder: 5,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'gripType', label: 'Grip type', options: ['Overgrip', 'Replacement grip', 'Leather base grip'] },
+      { key: 'feel', label: 'Feel', options: ['Tacky', 'Dry absorb', 'Cushioned'] }
+    ],
+    variantOptions: ['pack', 'colour']
+  },
+  {
+    sport: 'Tennis',
+    slug: 'bags',
+    name: 'Bags',
+    sortOrder: 6,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'bagType', label: 'Bag style', options: ['Racket bag', 'Tour backpack', 'Duffel'] },
+      { key: 'capacity', label: 'Capacity', options: ['3-pack', '6-pack', '9-12 pack'] }
+    ],
+    variantOptions: ['colour', 'size']
+  },
+  {
+    sport: 'Tennis',
+    slug: 'apparel',
+    name: 'Apparel',
+    sortOrder: 7,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'apparelType', label: 'Garment type', options: ['Polo / Crew', 'Shorts', 'Skort', 'Cap / Visor', 'Socks'] },
+      { key: 'gender', label: 'Fit', options: ['Unisex', 'Men', 'Women'] }
+    ],
+    variantOptions: ['size', 'colour']
+  },
+  {
+    sport: 'Tennis',
+    slug: 'accessories',
+    name: 'Accessories',
+    sortOrder: 8,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'accessoryType', label: 'Type', options: ['Vibration dampener', 'Ball hopper / Basket', 'Court towel', 'Wristband'] }
+    ],
+    variantOptions: ['pack', 'colour']
+  },
+
+  // ============ 8. CRICKET ============
+  {
+    sport: 'Cricket',
+    slug: 'bats',
+    name: 'Cricket bats',
+    sortOrder: 1,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'willow', label: 'Willow grade', options: ['English Willow', 'Kashmir Willow'] },
+      { key: 'profile', label: 'Sweet spot', options: ['Mid', 'Low', 'Mid-to-low'] },
+      { key: 'handleType', label: 'Handle', options: ['Short handle (SH)', 'Long handle', 'Youth / Harrow'] }
+    ],
+    variantOptions: ['weight', 'size']
+  },
+  {
+    sport: 'Cricket',
+    slug: 'cricket-balls',
+    name: 'Cricket balls',
+    sortOrder: 2,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'ballType', label: 'Type', options: ['4-piece leather test/match', '2-piece leather club', 'Synthetic / Windball'] },
+      { key: 'material', label: 'Outer material', placeholder: 'e.g. Alum-tanned leather' }
+    ],
+    variantOptions: ['colour', 'pack']
+  },
+  {
+    sport: 'Cricket',
+    slug: 'protective-gear',
+    name: 'Protective gear',
+    sortOrder: 3,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'gearType', label: 'Gear type', options: ['Batting gloves', 'Batting pads', 'Wicketkeeping gloves', 'Helmet', 'Thigh / Arm guard', 'Abdominal guard'] },
+      { key: 'orientation', label: 'Hand', options: ['Right-hand', 'Left-hand', 'Ambidextrous'] }
+    ],
+    variantOptions: ['size', 'colour']
+  },
+  {
+    sport: 'Cricket',
+    slug: 'shoes',
+    name: 'Shoes & Spikes',
+    sortOrder: 4,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'soleType', label: 'Outsole', options: ['Full metal spikes', 'Rubber turf / All-rounder', 'Half spike / Hybrid'] },
+      { key: 'material', label: 'Upper material', placeholder: 'e.g. PU leather & breathable mesh' }
+    ],
+    variantOptions: ['size', 'colour']
+  },
+  {
+    sport: 'Cricket',
+    slug: 'kit-bags',
+    name: 'Kit bags',
+    sortOrder: 5,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'bagType', label: 'Style', options: ['Wheelie kit bag', 'Duffle kit bag', 'Stand-up tour bag'] },
+      { key: 'capacity', label: 'Capacity', options: ['Full kit (2+ bats)', 'Junior kit'] }
+    ],
+    variantOptions: ['colour', 'size']
+  },
+  {
+    sport: 'Cricket',
+    slug: 'apparel',
+    name: 'Apparel',
+    sortOrder: 6,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'apparelType', label: 'Garment type', options: ['Whites shirt', 'Whites trouser', 'Colored match jersey', 'Sun hat / Cap'] },
+      { key: 'gender', label: 'Fit', options: ['Men', 'Women', 'Junior', 'Unisex'] }
+    ],
+    variantOptions: ['size', 'colour']
+  },
+  {
+    sport: 'Cricket',
+    slug: 'accessories',
+    name: 'Accessories',
+    sortOrder: 7,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'accessoryType', label: 'Type', options: ['Bat grip & cone', 'Knocking mallet', 'Spring stumps & bails', 'Sidearm ball thrower', 'Bat oil & scuff sheet'] }
+    ],
+    variantOptions: ['pack', 'colour']
+  },
+
+  // ============ 9. FOOTBALL ============
+  {
+    sport: 'Football',
+    slug: 'footballs',
+    name: 'Footballs',
+    sortOrder: 1,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'grade', label: 'Ball grade', options: ['FIFA Quality Pro match ball', 'Club / Match replica', 'Training ball', 'Futsal low-bounce'] },
+      { key: 'construction', label: 'Construction', options: ['Thermally bonded seamless', 'Machine-stitched TPU', 'Hybrid seamless'] }
+    ],
+    variantOptions: ['size', 'colour']
+  },
+  {
+    sport: 'Football',
+    slug: 'boots',
+    name: 'Boots',
+    sortOrder: 2,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'surface', label: 'Stud / Soleplate', options: ['FG (Firm Ground)', 'AG (Artificial Grass)', 'TF (Turf)', 'IC (Indoor Futsal)'] },
+      { key: 'material', label: 'Upper material', placeholder: 'e.g. Engineered knit / Calfskin' }
+    ],
+    variantOptions: ['size', 'colour']
+  },
+  {
+    sport: 'Football',
+    slug: 'protective-and-gk',
+    name: 'Shin guards & Goalkeeper',
+    sortOrder: 3,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'gearType', label: 'Item type', options: ['Goalkeeper gloves', 'Slip-in shin guards', 'Ankle-sleeve shin guards'] },
+      { key: 'latexCut', label: 'GK cut / Padding', options: ['Negative cut latex', 'Flat / Roll finger', 'Carbon / EVA shield'] }
+    ],
+    variantOptions: ['size', 'colour']
+  },
+  {
+    sport: 'Football',
+    slug: 'training-equipment',
+    name: 'Training equipment',
+    sortOrder: 4,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'trainingType', label: 'Equipment', options: ['Marker cones set', 'Training bibs pack', 'Pop-up rebounder / Goal', 'Agility ladder & hurdles', 'Whistle & pump'] }
+    ],
+    variantOptions: ['pack', 'colour']
+  },
+  {
+    sport: 'Football',
+    slug: 'bags',
+    name: 'Bags',
+    sortOrder: 5,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'bagType', label: 'Style', options: ['Boot bag', 'Team ball sack', 'Club backpack / Holdall'] }
+    ],
+    variantOptions: ['colour', 'size']
+  },
+  {
+    sport: 'Football',
+    slug: 'apparel',
+    name: 'Apparel',
+    sortOrder: 6,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'apparelType', label: 'Garment type', options: ['Match Jersey', 'Football Shorts', 'Over-the-knee Socks', 'Goalkeeper Kit'] },
+      { key: 'gender', label: 'Fit', options: ['Unisex', 'Men', 'Women', 'Junior'] }
+    ],
+    variantOptions: ['size', 'colour']
+  },
+
+  // ============ 10. VOLLEYBALL ============
+  {
+    sport: 'Volleyball',
+    slug: 'volleyballs',
+    name: 'Volleyballs',
+    sortOrder: 1,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'surface', label: 'Play environment', options: ['Indoor FIVB match', 'Indoor club / training', 'Beach volleyball'] },
+      { key: 'material', label: 'Cover material', options: ['Microfiber dimpled PU leather', 'Soft-touch composite', 'Stitched synthetic leather'] }
+    ],
+    variantOptions: ['size', 'colour']
+  },
+  {
+    sport: 'Volleyball',
+    slug: 'shoes',
+    name: 'Shoes',
+    sortOrder: 2,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'courtType', label: 'Court floor', options: ['Indoor wooden / Taraflex', 'Multi-indoor court'] },
+      { key: 'cushioning', label: 'Cushioning', placeholder: 'e.g. FF BLAST / Mizuno Wave' }
+    ],
+    variantOptions: ['size', 'colour']
+  },
+  {
+    sport: 'Volleyball',
+    slug: 'protective-gear',
+    name: 'Knee pads & Braces',
+    sortOrder: 3,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'gearType', label: 'Type', options: ['Knee pads (pair)', 'Forearm passing sleeves', 'Ankle brace', 'Finger tape'] }
+    ],
+    variantOptions: ['size', 'colour']
+  },
+  {
+    sport: 'Volleyball',
+    slug: 'nets-and-training',
+    name: 'Nets & Training',
+    sortOrder: 4,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'equipmentType', label: 'Equipment', options: ['FIVB competition net', 'Beach boundary & net set', 'Rolling ball cart / Hammock', 'Ball pump & pressure gauge'] }
+    ],
+    variantOptions: ['size', 'colour']
+  },
+  {
+    sport: 'Volleyball',
+    slug: 'apparel',
+    name: 'Apparel',
+    sortOrder: 5,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'apparelType', label: 'Garment type', options: ['Match Jersey', 'Spandex / Court Shorts', 'Crew Socks'] },
+      { key: 'gender', label: 'Fit', options: ['Women', 'Men', 'Unisex'] }
+    ],
+    variantOptions: ['size', 'colour']
+  },
+  {
+    sport: 'Volleyball',
+    slug: 'bags',
+    name: 'Bags',
+    sortOrder: 6,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'bagType', label: 'Style', options: ['6-ball tube carrier', 'Backpack', 'Team duffel'] }
+    ],
+    variantOptions: ['colour', 'size']
+  },
+
+  // ============ 11. SWIMMING ============
+  {
+    sport: 'Swimming',
+    slug: 'goggles',
+    name: 'Goggles',
+    sortOrder: 1,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'usage', label: 'Type', options: ['Racing low-profile', 'Lap training / Anti-fog', 'Open water wide-vision'] },
+      { key: 'lensTint', label: 'Lens', options: ['Mirrored', 'Clear', 'Smoke / UV'] }
+    ],
+    variantOptions: ['colour', 'size']
+  },
+  {
+    sport: 'Swimming',
+    slug: 'swimwear',
+    name: 'Swimwear',
+    sortOrder: 2,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'style', label: 'Cut', options: ['Racing jammer', 'Brief', 'One-piece training swimsuit', 'Tech knee-skin'] },
+      { key: 'fabric', label: 'Fabric', options: ['100% Chlorine-resistant PBT', 'Compression knit'] },
+      { key: 'gender', label: 'Fit', options: ['Men', 'Women', 'Junior'] }
+    ],
+    variantOptions: ['size', 'colour']
+  },
+  {
+    sport: 'Swimming',
+    slug: 'swim-caps',
+    name: 'Swim caps',
+    sortOrder: 3,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'material', label: 'Material', options: ['100% Silicone', 'Molded dome racing silicone', 'Long-hair silicone', 'Lycra / Polyester'] }
+    ],
+    variantOptions: ['colour', 'size']
+  },
+  {
+    sport: 'Swimming',
+    slug: 'training-equipment',
+    name: 'Training equipment',
+    sortOrder: 4,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'equipmentType', label: 'Item', options: ['Short-blade swim fins', 'Kickboard', 'Pull buoy', 'Hand paddles', 'Centre-mount snorkel'] }
+    ],
+    variantOptions: ['size', 'colour']
+  },
+  {
+    sport: 'Swimming',
+    slug: 'bags-and-towels',
+    name: 'Bags & Towels',
+    sortOrder: 5,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'itemType', label: 'Item', options: ['Mesh gear bag', 'Waterproof team backpack', 'Quick-dry chamois / Microfiber towel'] }
+    ],
+    variantOptions: ['colour', 'size']
+  },
+  {
+    sport: 'Swimming',
+    slug: 'accessories',
+    name: 'Accessories',
+    sortOrder: 6,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'accessoryType', label: 'Item', options: ['Earplugs & nose clip', 'Anti-fog lens spray', 'Pool slides / Sandals', 'Lap stopwatch'] }
+    ],
+    variantOptions: ['pack', 'colour']
+  },
+
+  // ============ 12. CYCLING ============
+  {
+    sport: 'Cycling',
+    slug: 'helmets',
+    name: 'Helmets',
+    sortOrder: 1,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'discipline', label: 'Discipline', options: ['Road aero', 'MTB trail', 'Urban / Commuter'] },
+      { key: 'safetyTech', label: 'Impact protection', options: ['MIPS / Rotational protection', 'Standard EPS'] }
+    ],
+    variantOptions: ['size', 'colour']
+  },
+  {
+    sport: 'Cycling',
+    slug: 'shoes',
+    name: 'Cycling shoes',
+    sortOrder: 2,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'cleatSystem', label: 'Cleat mount', options: ['3-bolt SPD-SL (Road)', '2-bolt SPD (MTB / Gravel / Spin)', 'Flat pedal'] },
+      { key: 'closure', label: 'Closure', options: ['Dual BOA dial', 'BOA + Velcro', 'Laces / Ratchet'] }
+    ],
+    variantOptions: ['size', 'colour']
+  },
+  {
+    sport: 'Cycling',
+    slug: 'apparel',
+    name: 'Apparel',
+    sortOrder: 3,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'apparelType', label: 'Garment type', options: ['Short-sleeve jersey', 'Padded bib shorts', 'Wind vest / Gilet', 'Aero socks'] },
+      { key: 'gender', label: 'Fit', options: ['Unisex', 'Men', 'Women'] }
+    ],
+    variantOptions: ['size', 'colour']
+  },
+  {
+    sport: 'Cycling',
+    slug: 'gloves-and-eyewear',
+    name: 'Gloves & Eyewear',
+    sortOrder: 4,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'itemType', label: 'Item', options: ['Half-finger padded gloves', 'Full-finger trail gloves', 'Performance wrap sunglasses'] }
+    ],
+    variantOptions: ['size', 'colour']
+  },
+  {
+    sport: 'Cycling',
+    slug: 'lights-and-locks',
+    name: 'Lights & Locks',
+    sortOrder: 5,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'itemType', label: 'Item', options: ['USB rechargeable front light', 'Rear radar / Tail light', 'Hardened U-lock / Folding lock'] },
+      { key: 'lumens', label: 'Output / Grade', placeholder: 'e.g. 800 lm / Sold Secure Gold' }
+    ],
+    variantOptions: ['pack', 'colour']
+  },
+  {
+    sport: 'Cycling',
+    slug: 'bottles-and-tools',
+    name: 'Bottles & Repair',
+    sortOrder: 6,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'itemType', label: 'Item', options: ['Water bottle & cage', 'Floor track pump', 'Mini pocket pump', 'Multi-tool & tire levers', 'Spare inner tube / Sealant', 'Chain lube & degreaser'] }
+    ],
+    variantOptions: ['size', 'colour']
+  },
+  {
+    sport: 'Cycling',
+    slug: 'bags-and-storage',
+    name: 'Bags & Storage',
+    sortOrder: 7,
+    allowStringingDefault: false,
+    attributes: [
+      { key: 'bagType', label: 'Bag style', options: ['Saddle tool bag', 'Handlebar / Frame bag', 'Hydration backpack'] }
+    ],
+    variantOptions: ['colour', 'size']
   }
 ];
 

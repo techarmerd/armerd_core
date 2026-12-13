@@ -5,9 +5,9 @@ Everything marked **You** needs your accounts or decisions. A dry run of exactly
 settings, first-time setup, a club signing up, stocking and selling) passes.
 
 **Accounts and decisions (You)**
-1. **Code on GitHub.** Create a private repository and push this folder (it isn't a git repository yet).
+1. **Code on GitHub.** Push the reviewed code to your connected private repository. Keep `.env`, credentials and uploaded files out of Git.
 2. **Neon** (Postgres), region **Singapore**. Copy the *pooled* and the *direct* connection strings.
-3. **Vercel**: two projects from the repository: the API (root `server`) and the web app (root `web`).
+3. **Vercel**: use one project from the repository root (the root `vercel.json` builds the web app and API together), or use separate API (`server`) and web (`web`) projects as described below. Do not mix the two setups.
 4. **Domain**: DNS for armerd.com at your registrar or Cloudflare.
 5. **A support mailbox**: `support@armerd.com` is written into sign-in error messages, so it must exist and be read.
 6. **Google Maps API key** (Geocoding API enabled, restricted to the geocoding API): turns pincodes into map positions.
@@ -20,12 +20,12 @@ settings, first-time setup, a club signing up, stocking and selling) passes.
 **Then the setup (30 minutes)**
 9. Generate secrets: `openssl rand -hex 32` twice, for `JWT_SECRET` and `TOTP_KEY`, and once more for `CRON_SECRET`. Keep them in a password manager.
 10. On your computer, once: apply the database and create your admin (commands in "Testing on Vercel" below, steps 2).
-11. API project environment: `NODE_ENV=production`, `DATABASE_URL` (pooled + `?pgbouncer=true&connect_timeout=15`), `DIRECT_URL`,
+11. Vercel environment: `NODE_ENV=production`, `DATABASE_URL` (pooled + `?pgbouncer=true&connect_timeout=15`), `DIRECT_URL`,
     `JWT_SECRET`, `TOTP_KEY`, `CRON_SECRET`, `ROOT_DOMAIN=armerd.com`, `APP_URL=https://clubs.armerd.com`, `TRUST_PROXY=1`,
     `GOOGLE_MAPS_KEY`. Leave `PAYMENTS` unset (off) and the marketplace stays closed on its own.
-12. Web project: `VITE_API_URL=https://api.armerd.com`. Attach `armerd.com`, `www`, `clubs`, `admin`, `delivery` to it and `api` to the API project.
+12. Attach `armerd.com`, `www`, `clubs`, `admin` and `delivery` to the web project (or the single root project). Add `api` to a separate API project only.
 13. Open `https://admin.armerd.com`, sign in, and **set up two-step sign-in** (you are forced to). Save the recovery codes.
-14. Check `https://api.armerd.com/api/health`, then each address once.
+14. Check `/api/health` on the API address (or the app address for a single root project), then check each web address once.
 15. **Backups**: choose a Neon plan with point-in-time recovery, and run `scripts/backup.sh` once to a place you control.
 16. **Uptime alert**: a free monitor (UptimeRobot or similar) on `/api/health` that texts or emails you.
 
@@ -62,12 +62,38 @@ A club's counter depends on this running, so it matters more than the marketplac
 
 ## Testing on Vercel (or Netlify)
 
-Vercel and Netlify host static sites and short-lived functions, not servers. So the web app goes on one project and the
-API runs as a Vercel function on another. This is for **testing and the early club phase**; the long-running Docker
-setup in `render.yaml` is still the better home once delivery and live payments are on (it runs timers and keeps
-connections open).
+Vercel and Netlify host static sites and short-lived functions, not long-running servers. Use either the repository-root
+Vercel configuration for one combined project or the separate web/API projects below. This is for **testing and the
+early club phase**; the long-running Docker setup in `render.yaml` is still the better home once delivery and live
+payments are on (it runs timers and keeps connections open).
 
 You need three free accounts: **Neon** (Postgres), **Vercel**, and **Cloudflare R2** (photos; optional for a first look).
+
+### One Vercel project (repository-root configuration)
+
+The root `vercel.json` supports a single project: leave **Root Directory** at the repository root and import the project
+once. It builds `web/`, serves the API from `api/index.js`, and routes `/api/*` and `/uploads/*` to that function.
+Set `NODE_ENV=production`, the pooled `DATABASE_URL`, the direct `DIRECT_URL`, a strong `JWT_SECRET`, `TOTP_KEY`,
+`CRON_SECRET`, `TRUST_PROXY=1`, and an HTTPS `APP_URL`. Set `ROOT_DOMAIN=armerd.com` when using the listed custom domains.
+Leave `VITE_API_URL` unset because the web app and API share the same origin. `DIRECT_URL` lets the build apply pending
+database migrations. For a live production database, leave `DEMO_MODE` off and `PAYMENTS` unset; production then keeps
+mock payments off and the marketplace closed by default.
+
+For a club-owner demo, use a separate, empty database and deploy it only to a protected Vercel Preview environment:
+
+1. Apply migrations to that database, then from `server/` run
+   `DATABASE_URL="<direct string>" npm run db:seed -- --allow-demo-data`.
+2. Set `DEMO_MODE=on` only for that Preview environment. Demo accounts use the documented password `armerd123`;
+   enable Vercel Deployment Protection so those accounts cannot be used by the public.
+3. Never connect this demo database to the Production environment or enable `DEMO_MODE` for a database with real users.
+
+The demo seed now requires the explicit `--allow-demo-data` flag. The regular local `npm run db:init` and `npm run db:reset`
+commands include that flag for their intended demo workflows.
+
+### Two Vercel projects (separate API and web)
+
+Use the following steps instead if you want separate Vercel projects. The API project uses `server/vercel.json`; the web
+project uses `web/vercel.json`. In this setup, configure `VITE_API_URL` on the web project as shown below.
 
 1. **Database (Neon).** Create a project in the Singapore region (nearest to India). Copy two connection strings:
    the **pooled** one (host contains `-pooler`) and the **direct** one.
@@ -78,6 +104,12 @@ You need three free accounts: **Neon** (Postgres), **Vercel**, and **Cloudflare 
    DATABASE_URL="<direct string>" BOOTSTRAP_ADMIN_EMAIL=you@example.com BOOTSTRAP_MARKETS=IN node prisma/bootstrap.js
    ```
    The second command prints your admin password once.
+   For a populated club-owner demo, use a separate, empty demo database instead: apply migrations, then run
+   `DATABASE_URL="<direct string>" npm run db:seed -- --allow-demo-data` from `server`. This creates the Riverside demo club and
+   its sample inventory, orders, member statement and cash-up history (demo accounts use `armerd123`).
+   Point a Vercel Preview deployment at that database and set `DEMO_MODE=on` to allow mock payments and open
+   the marketplace. Mock payments do not collect money. Never run `db:reset` or use the demo seed against
+   a database containing real clubs or customers; for a production database, use the bootstrap command above.
 3. **API project (Vercel).** Import the repository, set **Root Directory = `server`**, framework "Other". Environment variables:
    - `DATABASE_URL` = the pooled string + `?pgbouncer=true&connect_timeout=15`
    - `DIRECT_URL` = the direct string (the build applies new migrations with it)
@@ -97,9 +129,9 @@ Limits to know on this setup: a request can run at most 30 seconds, the per-minu
 taking idle riders offline) don't run (only the daily ones do; they aren't needed until delivery is live), and the
 API starts cold after quiet periods, so the first request can be slow.
 
-## Domains (armerd.com)
+## Domains (separate web and API projects)
 
-One web app and one API, on separate addresses per audience:
+For the split-project setup, use one web app and one API on separate addresses per audience:
 
 | Address | Who | Shows |
 |---|---|---|
@@ -116,7 +148,7 @@ another, and a shared club tablet can't wander into the admin. Each address also
 home-screen icon when installed (Armerd, Armerd Club, Armerd Admin, Armerd Delivery). The club, admin and delivery addresses
 send a "do not index" header so search engines skip them.
 
-Set up:
+Set up the split-project domains:
 1. **Web project (Vercel):** Settings → Domains: add `armerd.com`, `www.armerd.com` (redirect to the apex), `clubs.armerd.com`,
    `admin.armerd.com` and `delivery.armerd.com`, all on the **same** project. Build variable `VITE_API_URL=https://api.armerd.com`.
 2. **API project:** add the domain `api.armerd.com`. Environment: `ROOT_DOMAIN=armerd.com` (this lets all five web addresses

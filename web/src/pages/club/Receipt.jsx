@@ -68,6 +68,7 @@ function ReceiptDoc({ d, m, paper }) {
       {t.discountCents > 0 && <div className="rl"><span>Discount{t.discountLabel ? ` (${t.discountLabel})` : ''}</span><span>−{m(t.discountCents)}</span></div>}
       {t.shipCents > 0 && <div className="rl"><span>Delivery</span><span>{m(t.shipCents)}</span></div>}
       <div className="rl"><span>Tax</span><span>{m(t.taxCents)}</span></div>
+      {t.storeCreditCents > 0 && <div className="rl"><span>Store credit applied</span><span>−{m(t.storeCreditCents)}</span></div>}
       <div className="rl" style={{ fontWeight: 700, fontSize: 15 }}><span>Total</span><span>{m(t.totalCents)}</span></div>
       <hr />
       {t.payments.map((p) => <div key={p.method} className="rl"><span>{t.paymentStatus === 'PAID' ? 'Paid by ' : 'To pay by '}{titleCase(String(p.method).replace('_', ' '))}</span><span>{m(p.cents)}</span></div>)}

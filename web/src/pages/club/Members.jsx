@@ -66,7 +66,8 @@ export default function Members() {
   const [sent, setSent] = useState(null);
   const [addOpen, setAddOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  const [form, setForm] = useState({ memberNo: '', name: '', email: '', limit: '300' });
+  const defaultLimit = club.currency === 'INR' ? '10000' : '300';
+  const [form, setForm] = useState({ memberNo: '', name: '', email: '', limit: defaultLimit });
   const [importRows, setImportRows] = useState(null);
   const { data, error, reload } = useApi(`/clubs/${club.id}/members?q=${encodeURIComponent(q)}`);
   const act = useAction();
@@ -74,7 +75,7 @@ export default function Members() {
 
   const add = () => act.run(async () => {
     await capi.post('/members', { memberNo: form.memberNo, name: form.name, email: form.email, limitCents: toCents(form.limit) });
-    setAddOpen(false); setForm({ memberNo: '', name: '', email: '', limit: '300' }); showToast('Member added'); reload();
+    setAddOpen(false); setForm({ memberNo: '', name: '', email: '', limit: defaultLimit }); showToast('Member added'); reload();
   });
   const runStatements = () => act.run(async () => {
     if (!window.confirm('Create statements for every member with a balance?')) return;
@@ -153,7 +154,7 @@ export default function Members() {
         <Field label="Member number"><input value={form.memberNo} onChange={(e) => setForm({ ...form, memberNo: e.target.value })} /></Field>
         <Field label="Full name"><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
         <Field label="Email"><input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
-        <Field label="Account limit $"><input inputMode="decimal" value={form.limit} onChange={(e) => setForm({ ...form, limit: e.target.value })} /></Field>
+        <Field label={`Account limit (${currencySymbol(club.currency)})`}><input inputMode="decimal" value={form.limit} onChange={(e) => setForm({ ...form, limit: e.target.value })} /></Field>
         <button className="btn primary" disabled={act.busy || !form.memberNo || form.name.length < 2} onClick={add}>Add member</button>
       </Modal>
       <Modal open={importOpen} onClose={() => { setImportOpen(false); setImportRows(null); }} title="Import members">

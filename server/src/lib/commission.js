@@ -59,11 +59,12 @@ export async function commissionFor(club) {
   const volumeInrCents = await clubVolumeInr(club, fx);
   const one = (t) => {
     const own = club.commissionSlabs?.[t]?.map(normalizeRow);
-    const list = own?.length ? own : slabs[t], i = slabIndex(list, volumeInrCents), nxt = list[i + 1];
-    return { bps: list[i].bps, tier: i + 1, tiers: list.length, custom: !!own?.length, slabs: list, next: nxt ? { fromInr: nxt.fromInr, bps: nxt.bps, moreInrCents: nxt.fromInr * 100 - volumeInrCents } : null };
+    const flat = !own?.length && club.feeBps != null ? [{ fromInr: 0, bps: club.feeBps }] : null;
+    const list = own?.length ? own : flat || slabs[t], i = slabIndex(list, volumeInrCents), nxt = list[i + 1];
+    return { bps: list[i].bps, tier: i + 1, tiers: list.length, custom: !!(own?.length || flat), slabs: list, next: nxt ? { fromInr: nxt.fromInr, bps: nxt.bps, moreInrCents: nxt.fromInr * 100 - volumeInrCents } : null };
   };
   const PICKUP = one('PICKUP'), SHIP = one('SHIP');
-  return { volumeInrCents, custom: PICKUP.custom || SHIP.custom, PICKUP, SHIP };
+  return { volumeInrCents, flatFeeBps: club.feeBps ?? null, custom: PICKUP.custom || SHIP.custom, PICKUP, SHIP };
 }
 
 // The commission on one order's goods.

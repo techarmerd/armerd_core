@@ -31,8 +31,8 @@ GET  /clubs/:id/products?...                  products with variants, price, sto
 GET  /clubs/:id/pos/members?q=...             find a member for "charge to account"
 POST /clubs/:id/pos/sale
      { locationId?, membershipId?, customerName?,
-       paymentMethod: "CARD" | "CASH" | "ACCOUNT",
-       payments?: [{ method, cents }]           // 2 or 3 entries to split a payment; must add up to the total
+       paymentMethod: "CARD" | "CASH" | "UPI",
+       useStoreCredit?: boolean,
        discount?: { percent? | cents?, reason? }   // front desk is capped by the club's limit; the server decides
        lines: [{ variantId, qty, stringing?: { stringName, tension, stringVariantId?, metres? } }] }
      -> the completed order (id, number, totals)

@@ -3,11 +3,11 @@ import { z } from 'zod';
 import { prisma } from '../lib/db.js';
 import { parse, notFound, badRequest } from '../lib/http.js';
 import { audit } from '../lib/audit.js';
-import { defaultLocationId, move } from '../lib/stock.js';
+import { requireClubLocation, move } from '../lib/stock.js';
 import { notify } from '../lib/notify.js';
 import { notifyUser } from '../lib/notifyUser.js';
 import { event } from '../lib/orders.js';
-import { actorName } from '../lib/auth.js';
+import { actorName, staffVenueLocationId } from '../lib/auth.js';
 
 const r = Router({ mergeParams: true });
 const NEXT = { RECEIVED: 'IN_PROGRESS', IN_PROGRESS: 'READY', READY: 'COLLECTED' };
@@ -38,7 +38,7 @@ r.post('/string-jobs', async (req, res) => {
   res.status(201).json(job);
 });
 
-// Moves a job forward. Finishing a job uses string from the reel; marking ready tells the player.
+// Moves a job forward. Finishing a job uses string from stock; marking ready tells the player.
 r.post('/string-jobs/:id/advance', async (req, res) => {
   const job = await prisma.stringJob.findFirst({ where: { id: req.params.id, clubId: req.club.id }, include: { order: { include: { customer: true } } } });
   if (!job) throw notFound('String job not found');
@@ -47,9 +47,13 @@ r.post('/string-jobs/:id/advance', async (req, res) => {
   await prisma.$transaction(async (tx) => {
     await tx.stringJob.update({ where: { id: job.id }, data: { status: next } });
     if (next === 'READY') {
-      if (job.stringVariantId && job.metres > 0) {
-        const locationId = await defaultLocationId(req.club.id, tx);
-        await move(tx, { clubId: req.club.id, variantId: job.stringVariantId, locationId, qty: -job.metres, reason: 'STRING_USE', ref: 'String job', userId: req.user.id });
+      if (job.stringVariantId) {
+        const sv = await tx.variant.findFirst({ where: { id: job.stringVariantId, clubId: req.club.id }, select: { unit: true } });
+        const deduct = sv?.unit === 'each' ? 1 : (job.metres || 0);
+        if (deduct > 0) {
+          const locationId = await requireClubLocation(req.club.id, req.body?.locationId, tx, staffVenueLocationId(req));
+          await move(tx, { clubId: req.club.id, variantId: job.stringVariantId, locationId, qty: -deduct, reason: 'STRING_USE', ref: 'String job', userId: req.user.id });
+        }
       }
       if (job.orderId) await event(tx, job.orderId, `Strung · ${job.stringName} at ${job.tension}`, req.actorKind, actorName(req));
       await notifyUser(job.customerId || job.order?.customerId, { kind: 'stringing', title: `Your ${job.racquet} is strung`, body: `It’s ready to collect at ${req.club.name}.`, link: job.orderId ? '/me/orders/' + job.orderId : '/me' }, tx);

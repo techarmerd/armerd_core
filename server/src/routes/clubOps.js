@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import crypto from 'node:crypto';
 import { z } from 'zod';
 import { prisma } from '../lib/db.js';
+import { Prisma } from '@prisma/client';
 import { parse, badRequest, notFound } from '../lib/http.js';
 import { roles, actorName } from '../lib/auth.js';
 import { audit } from '../lib/audit.js';
@@ -112,13 +112,18 @@ r.get('/reports', async (req, res) => {
     gross += o.totalCents; refunds += o.refundedCents; tax += o.taxCents; discounts += o.discountCents; count++;
     const d = byDay.get(dayKey(o.createdAt)); if (d) { d.cents += net; d.orders++; }
     tally(byChannel, o.channel === 'POS' ? 'In store' : 'Online', { cents: net, orders: 1 });
-    tally(byPay, o.paymentMethod === 'SPLIT' ? 'Split' : o.paymentMethod === 'PAY_AT_PICKUP' ? 'Pay at pickup' : o.paymentMethod.charAt(0) + o.paymentMethod.slice(1).toLowerCase(), { cents: net, orders: 1 });
+    tally(byPay, o.paymentMethod === 'SPLIT' ? 'Split' : o.paymentMethod === 'PAY_AT_PICKUP' ? 'Pay at pickup' : o.paymentMethod === 'UPI' ? 'UPI' : o.paymentMethod.charAt(0) + o.paymentMethod.slice(1).toLowerCase(), { cents: net, orders: 1 });
+    const grossTaxable = Math.max(0, o.subtotalCents - o.discountCents);
+    const unrefundedRatio = o.totalCents > 0 ? Math.max(0, o.totalCents - o.refundedCents) / o.totalCents : 1;
+    const discRatio = o.subtotalCents > 0 ? grossTaxable / o.subtotalCents : 1;
     for (const l of o.lines) {
       const p = l.variant?.product; if (!p) continue;
-      const rev = l.qty * l.unitCents;
+      const rev = Math.round(l.qty * l.unitCents * discRatio * unrefundedRatio);
       tally(byCategory, l.variant.isService ? 'Services' : p.category, { cents: rev, units: l.qty });
       if (!l.variant.isService) tally(byProduct, `${p.brand ? p.brand + ' ' : ''}${p.name}`, { cents: rev, units: l.qty }, { sport: p.sport });
-      if (owner && l.variant.costCents != null && !l.variant.isService) margin += l.qty * (l.unitCents - l.variant.costCents);
+      if (owner && l.variant.costCents != null && !l.variant.isService) {
+        margin += Math.round(rev - l.qty * l.variant.costCents * unrefundedRatio);
+      }
     }
   }
   const top = (m, n = 10) => [...m.values()].sort((a, b) => b.cents - a.cents).slice(0, n);
@@ -166,16 +171,16 @@ r.post('/orders/:id/refund', requireModule('orders'), staff, async (req, res) =>
 async function tillFor(club, day) {
   const { start, end } = dayRangeUtc(club.timezone, day);
   const sales = await prisma.order.findMany({ where: { clubId: club.id, channel: 'POS', status: { not: 'CANCELLED' }, createdAt: { gte: start, lt: end } }, select: { paymentMethod: true, totalCents: true, payments: true } });
-  let cash = 0, card = 0, account = 0;
+  let cash = 0, card = 0, upi = 0, account = 0;
   for (const o of sales) {
     const parts = Array.isArray(o.payments) && o.payments.length ? o.payments : [{ method: o.paymentMethod, cents: o.totalCents }];
-    for (const p of parts) { if (p.method === 'CASH') cash += p.cents; else if (p.method === 'CARD') card += p.cents; else if (p.method === 'ACCOUNT') account += p.cents; }
+    for (const p of parts) { if (p.method === 'CASH') cash += p.cents; else if (p.method === 'CARD') card += p.cents; else if (p.method === 'UPI') upi += p.cents; else if (p.method === 'ACCOUNT') account += p.cents; }
   }
   // refunds handed back today (the refund happened today even if the sale was earlier)
-  const refunded = await prisma.order.findMany({ where: { clubId: club.id, channel: 'POS', NOT: { refundLog: { equals: null } } }, select: { refundLog: true } });
-  let cashOut = 0, cardOut = 0;
-  for (const o of refunded) for (const e of o.refundLog || []) { const at = new Date(e.at); if (at >= start && at < end) { cashOut += e.cashCents || 0; cardOut += e.cardCents || 0; } }
-  return { cashSales: cash, cardSales: card, accountSales: account, cashRefunds: cashOut, cardRefunds: cardOut, expectedCashCents: cash - cashOut, cardCents: card - cardOut, orders: sales.length };
+  const refunded = await prisma.order.findMany({ where: { clubId: club.id, channel: 'POS', refundedCents: { gt: 0 }, refundLog: { not: Prisma.DbNull } }, select: { refundLog: true } });
+  let cashOut = 0, cardOut = 0, upiOut = 0;
+  for (const o of refunded) for (const e of o.refundLog || []) { const at = new Date(e.at); if (at >= start && at < end) { cashOut += e.cashCents || 0; cardOut += e.cardCents || 0; upiOut += e.upiCents || 0; } }
+  return { cashSales: cash, cardSales: card, upiSales: upi, accountSales: account, cashRefunds: cashOut, cardRefunds: cardOut, upiRefunds: upiOut, expectedCashCents: cash - cashOut, cardCents: card - cardOut, upiCents: upi - upiOut, orders: sales.length };
 }
 
 r.get('/cash-up', staff, async (req, res) => {
@@ -237,21 +242,14 @@ r.delete('/promotions/:id', ownerOnly, async (req, res) => {
 });
 
 // ================= Product photos =================
-import { putFile, removeFile } from '../lib/storage.js';
-const sniff = (buf) => (buf.length > 12 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff ? 'jpg' : buf.length > 12 && buf.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? 'png' : buf.length > 12 && buf.slice(0, 4).toString() === 'RIFF' && buf.slice(8, 12).toString() === 'WEBP' ? 'webp' : null);
+import { putDataUrlImage, removeFile } from '../lib/storage.js';
 
 r.post('/products/:id/images', staff, async (req, res) => {
   const { dataUrl } = parse(z.object({ dataUrl: z.string().max(6_000_000) }), req.body);
   const p = await prisma.product.findFirst({ where: { id: req.params.id, clubId: req.club.id } });
   if (!p) throw notFound('Product not found');
   if ((await prisma.productImage.count({ where: { productId: p.id } })) >= 8) throw badRequest('A product can have up to 8 photos.');
-  const m = /^data:image\/(?:jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
-  if (!m) throw badRequest('Upload a JPEG, PNG or WebP photo.');
-  const buf = Buffer.from(m[1], 'base64');
-  if (buf.length > 3 * 1024 * 1024) throw badRequest('That photo is over 3 MB. Try a smaller one.');
-  const ext = sniff(buf);
-  if (!ext) throw badRequest('That file isn’t a valid JPEG, PNG or WebP image.');
-  const url = await putFile(`${req.club.id}/${crypto.randomBytes(12).toString('hex')}.${ext}`, buf, ext);
+  const url = await putDataUrlImage(req.club.id, dataUrl);
   const position = await prisma.productImage.count({ where: { productId: p.id } });
   const img = await prisma.productImage.create({ data: { clubId: req.club.id, productId: p.id, url, position } });
   await audit(req, { clubId: req.club.id, action: 'product.photo_added', target: p.name });

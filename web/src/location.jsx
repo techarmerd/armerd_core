@@ -94,7 +94,7 @@ export function LocationGate({ children }) {
     <section className="card pad stack" style={{ alignItems: 'center', textAlign: 'center', padding: '56px 24px', gap: 12 }}>
       <span style={{ fontSize: 40 }} aria-hidden="true">📍</span>
       <h1 style={{ fontSize: 28 }}>Where should we look for gear?</h1>
-      <span className="muted" style={{ maxWidth: 460 }}>{children || 'Armerd shows stock from clubs near you, with same-day delivery or free pickup. Orders can’t cross countries, so we need your pincode or location first.'}</span>
+      <span className="muted" style={{ maxWidth: 460 }}>{children || 'Armerd shows live venues active in your city and nearby, with same-day delivery or free pickup. Enter your pincode or location first.'}</span>
       <button className="btn primary big" onClick={openPicker}>Set my location</button>
     </section>
   );

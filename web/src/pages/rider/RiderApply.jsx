@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../auth.jsx';
 import { post, setToken } from '../../api.js';
-import { Field, ErrorBox, useAction } from '../../components/ui.jsx';
+import { Field, ErrorBox, useAction, useApi } from '../../components/ui.jsx';
 import { PasswordField, AuthSide } from '../auth/Login.jsx';
 import { COUNTRIES } from '../../location.jsx';
 
@@ -11,6 +11,8 @@ export default function RiderApply() {
   const { refresh } = useAuth();
   const nav = useNavigate();
   const { busy, error, run } = useAction();
+  const { data: mkts } = useApi('/clubs/markets');
+  const countryOptions = mkts?.length ? mkts.map((m) => [m.code, m.name]) : COUNTRIES;
   const [f, setF] = useState({ name: '', email: '', phone: '', password: '', vehicle: 'BIKE', country: 'IN', city: '' });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const submit = (e) => {
@@ -37,7 +39,7 @@ export default function RiderApply() {
           <Field label="Email"><input type="email" required autoComplete="email" value={f.email} onChange={set('email')} /></Field>
           <Field label="Mobile number" hint="Players and clubs may call you about a delivery."><input type="tel" required autoComplete="tel" value={f.phone} onChange={set('phone')} /></Field>
           <div className="grid g3" style={{ gap: 10 }}>
-            <Field label="Country"><select value={f.country} onChange={set('country')}>{COUNTRIES.map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select></Field>
+            <Field label="Country"><select value={f.country} onChange={set('country')}>{countryOptions.map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select></Field>
             <Field label="City"><input value={f.city} onChange={set('city')} placeholder="e.g. Bengaluru" /></Field>
             <Field label="Vehicle"><select value={f.vehicle} onChange={set('vehicle')}><option value="BIKE">Bicycle</option><option value="SCOOTER">Scooter / motorbike</option><option value="CAR">Car</option></select></Field>
           </div>

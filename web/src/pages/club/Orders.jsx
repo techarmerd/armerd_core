@@ -3,6 +3,7 @@ import { useClub } from '../../components/Layouts.jsx';
 import { useClubApi } from '../../clubApi.js';
 import { useApi, Loading, ErrorBox, Empty, StatusPill, Pill, Timeline, orderSteps, useAction, useToast, Modal, Field } from '../../components/ui.jsx';
 import { money, when, titleCase } from '../../format.js';
+import { useMarketplace } from '../../marketplace.jsx';
 
 const STAGES = [
   ['NEW', 'New'], ['PICKING', 'Picking'], ['READY', 'Ready / packed'], ['SHIPPED', 'Shipped'], ['COMPLETED', 'Completed'], ['CANCELLED', 'Cancelled']
@@ -28,7 +29,7 @@ function RefundModal({ order, open, onClose, onDone }) {
   const go = () => act.run(async () => {
     const r = await capi.post(`/orders/${order.id}/refund`, { lines: chosen.map(([orderLineId, qty]) => ({ orderLineId, qty })), reason, restock });
     setSel({}); setReason('');
-    onDone(`Refunded ${money(r.refundCents, club.currency)}${r.cashCents ? ` (${money(r.cashCents, club.currency)} cash from the till)` : ''}`);
+    onDone(`Refunded ${money(r.refundCents, club.currency)}${r.cashCents ? ` (${money(r.cashCents, club.currency)} cash from the till)` : r.upiCents ? ` (${money(r.upiCents, club.currency)} via UPI)` : ''}`);
   });
   return (
     <Modal open={open} onClose={onClose} title={'Refund ' + order.number}>
@@ -52,6 +53,7 @@ function RefundModal({ order, open, onClose, onDone }) {
 
 export function OrderDetail({ order, onAdvance, onCancel, onRefunded, busy }) {
   const { club } = useClub();
+  const { modules: mods = {} } = useMarketplace();
   const [refunding, setRefunding] = useState(false);
   const canRefund = order.channel === 'POS' && order.status === 'COMPLETED' && order.paymentStatus !== 'REFUNDED';
   const [collect, setCollect] = useState('CARD');
@@ -86,8 +88,10 @@ export function OrderDetail({ order, onAdvance, onCancel, onRefunded, busy }) {
             <span>{money(l.qty * l.unitCents)}</span>
           </div>
         ))}
+        {order.discountCents > 0 && <div className="kv" style={{ color: 'var(--lime-ink)' }}><span>Discount{order.discountLabel ? ` (${order.discountLabel})` : ''}</span><span>−{money(order.discountCents)}</span></div>}
         {order.shipCents > 0 && <div className="kv"><span>Shipping</span><span>{money(order.shipCents)}</span></div>}
         <div className="kv"><span>Tax</span><span>{money(order.taxCents)}</span></div>
+        {order.storeCreditCents > 0 && <div className="kv" style={{ color: 'var(--lime-ink)' }}><span>Store credit applied</span><span>−{money(order.storeCreditCents)}</span></div>}
         <div className="kv"><strong>Total</strong><strong>{money(order.totalCents)}</strong></div>
       </div>
       <div className="row small">
@@ -115,7 +119,7 @@ export function OrderDetail({ order, onAdvance, onCancel, onRefunded, busy }) {
           {needsPayment && (
             <div className="row">
               <span className="small">Take payment:</span>
-              {['CARD', 'CASH'].map((m) => <button key={m} type="button" className={'chip ' + (collect === m ? 'on' : '')} onClick={() => setCollect(m)}>{titleCase(m)}</button>)}
+              {['CARD', 'CASH', 'UPI', ...(mods.members && order.membershipId ? ['ACCOUNT'] : [])].map((m) => <button key={m} type="button" className={'chip ' + (collect === m ? 'on' : '')} onClick={() => setCollect(m)}>{m === 'ACCOUNT' ? 'Member account' : titleCase(m)}</button>)}
             </div>
           )}
           {needsPin && (

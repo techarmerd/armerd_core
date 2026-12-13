@@ -1,4 +1,4 @@
-import { badRequest } from './http.js';
+import { badRequest, forbidden } from './http.js';
 import { stockFor, move } from './stock.js';
 import crypto from 'node:crypto';
 import { taxFor, orderNo } from './money.js';
@@ -9,6 +9,8 @@ import { bestPromotion, promoLabel } from './promos.js';
 import { alertClub } from './clubAlerts.js';
 import { createDelivery } from './dispatch.js';
 import { config } from './config.js';
+import { ensureStringingService } from './clubBootstrap.js';
+import { getClubModules } from './features.js';
 
 export const STRING_SKU = 'SVC-STRING';
 
@@ -16,21 +18,33 @@ export const STRING_SKU = 'SVC-STRING';
  * Creates an order inside a transaction. Used by both the POS and online checkout so the
  * rules (stock, pricing, tax, account limits, stringing) are identical on every channel.
  *
- * lines: [{ variantId, qty, stringing?: { stringName, tension, stringVariantId? } }]
+ * lines: [{ variantId, qty, stringing?: { stringName, tension, stringVariantId?, metres? } }]
  */
 export async function createOrder(tx, opts) {
   const { club, channel, fulfilment, paymentMethod, membership, customer, customerName, locationId, shipAddress, actorKind, actorName, userId } = opts;
-  if (channel === 'ONLINE' && paymentMethod === 'CARD' && config.payments === 'off') throw badRequest('Online card payment isn’t open yet. Choose pay at pickup, or pay on your club account.');
+  const anyLocation = !!opts.anyLocation;
+  const strictLocation = !!opts.strictLocation;
+  const useStoreCredit = !!opts.useStoreCredit;
+  const mods = await getClubModules();
+  if (paymentMethod === 'ACCOUNT' && !mods.members) throw forbidden('Members & billing is currently locked.');
+  if (channel === 'ONLINE' && paymentMethod === 'CARD' && config.payments === 'off') {
+    throw badRequest(mods.members ? 'Online card payment isn’t open yet. Choose pay at pickup, or pay on your club account.' : 'Online card payment isn’t open yet. Choose pay at pickup.');
+  }
+  if (channel === 'POS' && (paymentMethod === 'SPLIT' || paymentMethod === 'ACCOUNT' || Array.isArray(opts.payments))) {
+    throw badRequest('POS only accepts Card, Cash, UPI, or Store Credit.');
+  }
   const staffMaxDiscountPct = opts.staffMaxDiscountPct ?? null; // null = no limit (club admin)
   if (!opts.lines?.length) throw badRequest('Add at least one item');
   // Stock is checked and then deducted in this transaction. Without a lock, two orders for the last item can both
   // pass the check and oversell it, so orders for one club take turns (the lock lasts until this transaction ends).
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${club.id}))`;
 
+  const freshMember = membership ? await tx.membership.findUnique({ where: { id: membership.id } }) : null;
+
   const ids = [...new Set(opts.lines.map((l) => l.variantId))];
   const variants = await tx.variant.findMany({ where: { id: { in: ids }, clubId: club.id }, include: { product: true } });
   const byId = Object.fromEntries(variants.map((v) => [v.id, v]));
-  const stock = await stockFor(club.id, ids, tx);
+  const stock = await stockFor(club.id, ids, tx, strictLocation ? locationId : null);
 
   const orderLines = [];
   const stringRequests = [];
@@ -49,14 +63,34 @@ export async function createOrder(tx, opts) {
       for (let i = 0; i < l.qty; i++) stringRequests.push({ racquet: v.product.name + (optText ? ' ' + optText : ''), ...l.stringing, lineIndex: orderLines.length - 1 });
     }
   }
+  const multiLoc = strictLocation ? false : (!mods.locations || channel === 'POS' || anyLocation);
   for (const [variantId, qty] of Object.entries(need)) {
-    const have = stock[variantId]?.byLocation?.[locationId] ?? 0;
+    const have = multiLoc
+      ? (stock[variantId]?.total ?? 0)
+      : (stock[variantId]?.byLocation?.[locationId] ?? 0);
     if (have < qty) throw badRequest(`Only ${Math.max(have, 0)} of ${byId[variantId].product.name} left`);
   }
 
+  const reelIds = [...new Set(stringRequests.map((s) => s.stringVariantId).filter(Boolean))];
+  const stringVariants = reelIds.length ? await tx.variant.findMany({ where: { id: { in: reelIds }, clubId: club.id, unit: { in: ['m', 'each'] } }, include: { product: { select: { name: true } } } }) : [];
+  const strVarById = Object.fromEntries(stringVariants.map((r) => [r.id, r]));
+  if (reelIds.length && stringRequests.length) {
+    const strStock = await stockFor(club.id, reelIds, tx, strictLocation ? locationId : null);
+    const strNeed = {};
+    for (const s of stringRequests) {
+      const sv = s.stringVariantId ? strVarById[s.stringVariantId] : null;
+      if (!sv) continue;
+      const used = sv.unit === 'm' ? (s.metres ?? 11) : 1;
+      strNeed[sv.id] = (strNeed[sv.id] || 0) + used;
+    }
+    for (const [svId, qtyUsed] of Object.entries(strNeed)) {
+      const have = strStock[svId]?.total ?? 0;
+      if (have < qtyUsed) throw badRequest(`Not enough ${strVarById[svId].product.name} in stock for stringing`);
+    }
+  }
+
   if (stringRequests.length) {
-    const svc = await tx.variant.findFirst({ where: { clubId: club.id, sku: STRING_SKU } });
-    if (!svc) throw badRequest('This club has not set up a stringing service yet');
+    const svc = await ensureStringingService(tx, club.id);
     orderLines.push({ variantId: svc.id, name: 'Stringing service', qty: stringRequests.length, unitCents: svc.priceCents });
   }
 
@@ -86,71 +120,92 @@ export async function createOrder(tx, opts) {
   if (channel === 'ONLINE' && club.minOrderCents && subtotalCents - discountCents < club.minOrderCents) {
     throw badRequest(`${club.name} has a ${money(club.minOrderCents)} minimum for online orders.`);
   }
-  const feeCents = channel === 'ONLINE' ? await platformFeeFor(totalCents - shipCents, club, fulfilment) : 0;
+  const creditApplied = useStoreCredit && freshMember?.storeCreditCents > 0 ? Math.min(totalCents, freshMember.storeCreditCents) : 0;
+  const dueCents = totalCents - creditApplied;
+  const feeCents = channel === 'ONLINE' ? await platformFeeFor(Math.max(0, dueCents - shipCents), club, fulfilment) : 0;
 
-  const split = channel === 'POS' && Array.isArray(opts.payments) && opts.payments.length > 1 ? opts.payments : null;
   let paymentStatus = 'PENDING';
   let paymentRef = null;
-  if (split) {
-    if (split.reduce((s, p) => s + p.cents, 0) !== totalCents) throw badRequest('The payments must add up to the total.');
-    if (new Set(split.map((p) => p.method)).size !== split.length) throw badRequest('Use each payment method once.');
-    for (const p of split) {
-      if (p.method === 'ACCOUNT') {
-        if (!membership?.isMember) throw badRequest('Charging to an account needs a linked club membership');
-        if (membership.balanceCents + p.cents > membership.limitCents) throw badRequest('That would take the account over its limit');
-      }
-    }
-    const cardPart = split.find((p) => p.method === 'CARD');
-    const pay = cardPart ? await payments.charge({ amountCents: cardPart.cents, club }) : { ref: 'split' };
+  if (dueCents === 0 && creditApplied > 0) {
     paymentStatus = 'PAID';
-    paymentRef = pay.ref;
-  } else if (paymentMethod === 'CARD' || paymentMethod === 'CASH') {
-    if (paymentMethod === 'CASH' && channel !== 'POS') throw badRequest('Cash is only taken in store');
-    const pay = paymentMethod === 'CARD' ? await payments.charge({ amountCents: totalCents, club }) : { ref: 'cash' };
+    paymentRef = 'store_credit';
+  } else if (paymentMethod === 'CARD' || paymentMethod === 'CASH' || paymentMethod === 'UPI') {
+    if ((paymentMethod === 'CASH' || paymentMethod === 'UPI') && channel !== 'POS') {
+      throw badRequest(`${paymentMethod === 'CASH' ? 'Cash' : 'UPI'} is only taken in store`);
+    }
+    const pay = paymentMethod === 'CARD' ? await payments.charge({ amountCents: dueCents, club }) : { ref: paymentMethod.toLowerCase() };
     paymentStatus = 'PAID';
     paymentRef = pay.ref;
   } else if (paymentMethod === 'ACCOUNT') {
-    if (!membership?.isMember) throw badRequest('Charging to an account needs a linked club membership');
-    if (membership.balanceCents + totalCents > membership.limitCents) {
-      throw badRequest(`This would take the account over its ${new Intl.NumberFormat('en-US', { style: 'currency', currency: club.currency }).format(membership.limitCents / 100)} limit`);
+    if (!freshMember?.isMember) throw badRequest('Charging to an account needs a linked club membership');
+    if (freshMember.balanceCents + dueCents > freshMember.limitCents) {
+      throw badRequest(`This would take the account over its ${new Intl.NumberFormat('en-US', { style: 'currency', currency: club.currency }).format(freshMember.limitCents / 100)} limit`);
     }
     paymentStatus = 'PAID';
     paymentRef = 'account';
   } else if (paymentMethod === 'PAY_AT_PICKUP') {
     if (fulfilment !== 'PICKUP') throw badRequest('Pay at pickup only works for pickup orders');
+  } else {
+    throw badRequest('Unsupported payment method');
   }
 
   const order = await tx.order.create({
     data: {
       clubId: club.id,
       customerId: customer?.id ?? null,
-      membershipId: membership?.id ?? null,
-      customerName: customerName || customer?.name || membership?.name || 'Walk-in',
-      channel, fulfilment, paymentMethod: split ? 'SPLIT' : paymentMethod, paymentStatus, paymentRef,
-      payments: split ?? undefined,
+      membershipId: freshMember?.id ?? null,
+      customerName: customerName || customer?.name || freshMember?.name || 'Walk-in',
+      channel, fulfilment, paymentMethod, paymentStatus, paymentRef,
       status: channel === 'POS' ? 'COMPLETED' : 'NEW',
-      subtotalCents, taxCents, shipCents, totalCents, feeCents, discountCents, discountLabel, promoId,
+      completedAt: channel === 'POS' ? new Date() : null,
+      subtotalCents, taxCents, shipCents, totalCents, storeCreditCents: creditApplied, feeCents, discountCents, discountLabel, promoId,
       shipAddress: shipAddress ?? undefined,
       pickupCode: channel === 'ONLINE' && fulfilment === 'PICKUP' ? String(crypto.randomInt(100000, 1000000)) : null,
-      locationId,
-      lines: { create: orderLines }
-    },
-    include: { lines: true }
+      locationId
+    }
   });
+  const createdLines = [];
+  for (const ol of orderLines) {
+    createdLines.push(await tx.orderLine.create({ data: { ...ol, orderId: order.id } }));
+  }
+  order.lines = createdLines;
   const ref = orderNo(order.seq);
   if (channel === 'ONLINE' && fulfilment === 'SHIP') await createDelivery(tx, order, club);
 
   for (const [variantId, qty] of Object.entries(need)) {
-    await move(tx, { clubId: club.id, variantId, locationId, qty: -qty, reason: 'SALE', ref, userId });
+    if (!multiLoc) {
+      await move(tx, { clubId: club.id, variantId, locationId, qty: -qty, reason: 'SALE', ref, userId });
+      continue;
+    }
+    let rem = qty;
+    const byLoc = stock[variantId]?.byLocation || {};
+    const here = Math.max(0, byLoc[locationId] || 0);
+    if (here > 0) {
+      const take = Math.min(rem, here);
+      await move(tx, { clubId: club.id, variantId, locationId, qty: -take, reason: 'SALE', ref, userId });
+      rem -= take;
+    }
+    if (rem > 0) {
+      const others = Object.entries(byLoc)
+        .filter(([id, q]) => id !== locationId && q > 0)
+        .sort((a, b) => b[1] - a[1]);
+      for (const [otherLocId, q] of others) {
+        if (rem <= 0) break;
+        const take = Math.min(rem, q);
+        await move(tx, { clubId: club.id, variantId, locationId: otherLocId, qty: -take, reason: 'SALE', ref, userId });
+        rem -= take;
+      }
+    }
+    if (rem > 0) {
+      await move(tx, { clubId: club.id, variantId, locationId, qty: -rem, reason: 'SALE', ref, userId });
+    }
   }
-  if (paymentMethod === 'ACCOUNT') {
-    await tx.accountEntry.create({ data: { membershipId: membership.id, amountCents: totalCents, description: (channel === 'POS' ? 'Pro shop ' : 'Online ') + ref, orderId: order.id } });
-    await tx.membership.update({ where: { id: membership.id }, data: { balanceCents: { increment: totalCents } } });
+  if (creditApplied > 0 && freshMember) {
+    await tx.membership.update({ where: { id: freshMember.id }, data: { storeCreditCents: { decrement: creditApplied } } });
   }
-  const acct = split?.find((p) => p.method === 'ACCOUNT');
-  if (acct) {
-    await tx.accountEntry.create({ data: { membershipId: membership.id, amountCents: acct.cents, description: 'Pro shop ' + ref + ' (part)', orderId: order.id } });
-    await tx.membership.update({ where: { id: membership.id }, data: { balanceCents: { increment: acct.cents } } });
+  if (paymentMethod === 'ACCOUNT' && dueCents > 0) {
+    await tx.accountEntry.create({ data: { membershipId: freshMember.id, amountCents: dueCents, description: (channel === 'POS' ? 'Pro shop ' : 'Online ') + ref, orderId: order.id } });
+    await tx.membership.update({ where: { id: freshMember.id }, data: { balanceCents: { increment: dueCents } } });
   }
   if (promoId) await tx.promotion.update({ where: { id: promoId }, data: { used: { increment: 1 } } });
   // Tell the club when a sale takes an item down to its reorder point (at most once a day per item).
@@ -165,21 +220,17 @@ export async function createOrder(tx, opts) {
       }
     }
   }
-  const reelIds = [...new Set(stringRequests.map((s) => s.stringVariantId).filter(Boolean))];
-  const reels = reelIds.length ? await tx.variant.findMany({ where: { id: { in: reelIds }, clubId: club.id, unit: 'm' }, select: { id: true } }) : [];
-  const validReel = new Set(reels.map((r) => r.id));
   for (const s of stringRequests) {
-    const reelId = validReel.has(s.stringVariantId) ? s.stringVariantId : null;
+    const sv = s.stringVariantId ? strVarById[s.stringVariantId] : null;
+    const line = createdLines[s.lineIndex];
     const job = await tx.stringJob.create({
       data: {
-        clubId: club.id, orderId: order.id, customerId: customer?.id ?? null,
+        clubId: club.id, orderId: order.id, orderLineId: line?.id ?? null, customerId: customer?.id ?? null,
         customerName: order.customerName, racquet: s.racquet, stringName: s.stringName,
-        stringVariantId: reelId, metres: reelId ? (s.metres ?? 11) : 0, tension: s.tension,
+        stringVariantId: sv?.id ?? null, metres: sv ? (sv.unit === 'm' ? (s.metres ?? 11) : 1) : 0, tension: s.tension,
         dueAt: new Date(Date.now() + 24 * 3600 * 1000)
       }
     });
-    const src = orderLines[s.lineIndex];
-    const line = order.lines.find((x) => x.variantId === src.variantId && x.name === src.name);
     if (line && !line.stringJobId) {
       line.stringJobId = job.id;
       await tx.orderLine.update({ where: { id: line.id }, data: { stringJobId: job.id } });

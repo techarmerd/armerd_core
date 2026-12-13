@@ -2,8 +2,8 @@ import { prisma } from './db.js';
 
 // Platform-wide totals add up clubs that price in different currencies, so they are converted to INR
 // with the approximate rate on each Market. Club-level numbers stay in the club's own currency.
-export async function fxRates() {
-  const markets = await prisma.market.findMany();
+export async function fxRates(db = prisma) {
+  const markets = await db.market.findMany();
   const byCurrency = { USD: 1, INR: 0.012 };
   for (const m of markets) byCurrency[m.currency] = m.fxToUsd;
   return byCurrency;

@@ -12,7 +12,7 @@ import ComingSoon from './pages/marketing/ComingSoon.jsx';
 import AdminLaunch from './pages/admin/Launch.jsx';
 import AdminSecurity from './pages/admin/Security.jsx';
 import VendorPortal from './pages/vendor/VendorPortal.jsx';
-import Login from './pages/auth/Login.jsx';
+import Login, { ResetPassword } from './pages/auth/Login.jsx';
 import Register from './pages/auth/Register.jsx';
 import StartClub from './pages/auth/StartClub.jsx';
 
@@ -111,6 +111,8 @@ export default function App() {
       <Route path="/login/club" element={<Login portal="club" />} />
       <Route path="/login/admin" element={<Login portal="admin" />} />
       <Route path="/login/rider" element={<Login portal="rider" />} />
+      <Route path="/forgot-password" element={<ResetPassword />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
       <Route path="/rider/apply" element={<RiderApply />} />
       <Route path="/rider" element={<RequireAuth><RiderLayout /></RequireAuth>}>
         <Route index element={<RiderJobs />} />

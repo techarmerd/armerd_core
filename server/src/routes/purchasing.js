@@ -2,9 +2,9 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/db.js';
 import { parse, badRequest, notFound } from '../lib/http.js';
-import { roles } from '../lib/auth.js';
+import { roles, staffVenueLocationId } from '../lib/auth.js';
 import { audit } from '../lib/audit.js';
-import { move, defaultLocationId } from '../lib/stock.js';
+import { move, requireClubLocation } from '../lib/stock.js';
 import { notify } from '../lib/notify.js';
 import { poNo } from '../lib/money.js';
 
@@ -148,7 +148,7 @@ r.post('/purchase-orders/:id/receive', manage, async (req, res) => {
   const po = await prisma.purchaseOrder.findFirst({ where: { id: req.params.id, clubId: req.club.id }, include: { lines: true } });
   if (!po) throw notFound('Purchase order not found');
   if (!['SENT', 'CONFIRMED', 'SHIPPED'].includes(po.status)) throw badRequest('Nothing to receive on this order');
-  const locationId = body.locationId || await defaultLocationId(req.club.id);
+  const locationId = await requireClubLocation(req.club.id, body.locationId, prisma, staffVenueLocationId(req));
   const byId = Object.fromEntries(po.lines.map((l) => [l.id, l]));
 
   await prisma.$transaction(async (tx) => {

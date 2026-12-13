@@ -8,6 +8,7 @@ import { money, when, titleCase, toCents, SPORTS, COUNTRY_NAMES, periodLabel } f
 import { useAdminAction, TempPassword, COUNTRY_FLAG } from './adminKit.jsx';
 import ClubCommission from './ClubCommission.jsx';
 import CommissionOrders from '../../components/CommissionOrders.jsx';
+import UpiQrField from '../../components/UpiQrField.jsx';
 
 export default function ClubDetail() {
   const { id } = useParams();
@@ -84,7 +85,16 @@ export default function ClubDetail() {
           <Payouts rows={c.payouts} />
         </div>
         <div className="stack">
-          {can('clubs') && <DetailsEditor key={c.id + c.updatedAt} club={c} markets={markets.data || []} canFee={can('finance')} onSave={(body) => post('Edit club details', `/admin/clubs/${c.id}`, body, { method: 'PATCH' })} busy={act.busy} />}
+          {can('clubs') && <DetailsEditor key={c.id + c.updatedAt} club={c} markets={markets.data || []} canFee={can('finance')} onSave={(body) => post('Edit club details', `/admin/clubs/${c.id}`, body, { method: 'PATCH' })} onConvertInr={() => post('Convert currency to INR', `/admin/clubs/${c.id}/convert-currency`)} busy={act.busy} />}
+          <section className="card pad stack">
+            <UpiQrField
+              url={c.upiQrUrl}
+              canEdit={can('clubs')}
+              busy={act.busy}
+              onUpload={(dataUrl) => post('Upload UPI scanner', `/admin/clubs/${c.id}/upi-qr`, { dataUrl })}
+              onRemove={() => post('Remove UPI scanner', `/admin/clubs/${c.id}/upi-qr`, undefined, { method: 'DELETE' })}
+            />
+          </section>
           <section className="card pad stack">
             <h2>Activity</h2>
             {c.audits.length === 0 && <span className="muted small">No activity yet.</span>}
@@ -138,7 +148,7 @@ function Payouts({ rows }) {
   );
 }
 
-function DetailsEditor({ club, markets, canFee, onSave, busy }) {
+function DetailsEditor({ club, markets, canFee, onSave, onConvertInr, busy }) {
   const init = () => ({ name: club.name, lat: club.lat ?? '', lng: club.lng ?? '', city: club.city || '', country: club.country || '', postcode: club.postcode || '', deliveryRadiusMi: distNum(club.deliveryRadiusMi, club.country), tax: (club.taxRateBps / 100).toFixed(2), ship: (club.shipFeeCents / 100).toFixed(2), returnWindowDays: club.returnWindowDays, sports: club.sports, addressLine: club.addressLine || '', phone: club.phone || '', hours: club.hours || '' });
   const [f, setF] = useState(init);
   useEffect(() => setF(init()), [club.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -161,7 +171,14 @@ function DetailsEditor({ club, markets, canFee, onSave, busy }) {
         <Field label="Sales tax %"><input inputMode="decimal" value={f.tax} onChange={set('tax')} /></Field>
         <Field label={`Delivery fee (${club.currency})`}><input inputMode="decimal" value={f.ship} onChange={set('ship')} /></Field>
         <Field label="Return window (days)"><input type="number" min="0" value={f.returnWindowDays} onChange={set('returnWindowDays')} /></Field>
-        <Field label="Currency" hint="Set by the country; prices are not converted"><input value={club.currency} disabled /></Field>
+        <Field label="Currency" hint={club.currency === 'INR' ? 'Set by the country; prices are not converted' : 'Convert existing USD/foreign prices to INR using the Market FX rate'}>
+          <div className="row" style={{ gap: 8 }}>
+            <input value={club.currency} disabled style={{ flex: 1 }} />
+            {club.currency !== 'INR' && onConvertInr && (
+              <button type="button" className="btn small" disabled={busy} onClick={onConvertInr}>Convert to INR</button>
+            )}
+          </div>
+        </Field>
         <Field label="Latitude" hint={club.lat != null ? undefined : 'Not set'}><input inputMode="decimal" value={f.lat} onChange={set('lat')} /></Field>
         <Field label="Longitude" hint={club.lat != null ? 'Check it: https://www.google.com/maps?q=' + club.lat + ',' + club.lng : undefined}><input inputMode="decimal" value={f.lng} onChange={set('lng')} /></Field>
         <Field label="Street address"><input value={f.addressLine} onChange={set('addressLine')} /></Field>

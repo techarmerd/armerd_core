@@ -12,6 +12,8 @@ import { audit } from '../lib/audit.js';
 import { encrypt, decrypt } from '../lib/secrets.js';
 import { newSecret, verifyCode, otpauthUrl, newRecoveryCodes, hashRecovery } from '../lib/totp.js';
 import { capsFor } from '../lib/perms.js';
+import { getClubModules } from '../lib/features.js';
+import { notify } from '../lib/notify.js';
 
 const r = Router();
 
@@ -48,7 +50,16 @@ r.post('/login', async (req, res) => {
     if (body.portal === 'rider' && !rider) throw new HttpError(403, 'This sign-in is for Armerd delivery partners. Want to deliver with us? Choose “Become a delivery partner” in the footer.');
     if (rider && body.portal !== 'rider') throw new HttpError(403, 'This is a delivery partner account. Use Delivery partner sign in at the bottom of the page.');
     if (body.portal === 'admin' && !user.isAdmin) throw new HttpError(403, 'This sign-in is for the Armerd team. Players sign in from the header, clubs from Club sign in in the footer.');
-    if (body.portal === 'club' && !isStaff) throw new HttpError(403, 'No club is linked to this account. Players sign in from the header. To open a club, choose “Set up your pro shop”.');
+    if (body.portal === 'club' && !isStaff) {
+      // Allow a fresh user who registered for club onboarding (/register?club=1) and hasn't finished /start yet.
+      const [orders, memberships] = await Promise.all([
+        prisma.order.count({ where: { customerId: user.id } }),
+        prisma.membership.count({ where: { userId: user.id } })
+      ]);
+      if (user.isAdmin || orders > 0 || memberships > 0) {
+        throw new HttpError(403, 'No club is linked to this account. Players sign in from the header. To open a club, choose “Set up your pro shop”.');
+      }
+    }
     if (body.portal === 'player' && (user.isAdmin || isStaff)) throw new HttpError(403, user.isAdmin ? 'This is an Armerd team account. Use Armerd team sign in at the bottom of the page.' : 'This is a club team account. Use Club sign in at the bottom of the page.');
   }
   // Admins with two-step sign-in finish with a code from their authenticator app (or a recovery code).
@@ -56,6 +67,43 @@ r.post('/login', async (req, res) => {
     return res.json({ mfaRequired: true, mfaToken: jwt.sign({ sub: user.id, purpose: 'mfa' }, config.jwtSecret, { expiresIn: '5m' }) });
   }
   res.json({ token: signToken(user), user: publicUser(user) });
+});
+
+const hashReset = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
+
+r.post('/forgot-password', async (req, res) => {
+  const { email } = parse(z.object({ email: z.string().trim().toLowerCase().email('Enter a valid email') }), req.body);
+  const user = await prisma.user.findUnique({ where: { email } });
+  if (user && !user.suspended) {
+    const token = crypto.randomBytes(24).toString('hex');
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { resetTokenHash: hashReset(token), resetTokenExpiry: new Date(Date.now() + 30 * 60000) }
+    });
+    notify(user.email, `Reset your Armerd password: ${config.appUrl}/reset-password?token=${token}`);
+  }
+  res.json({ ok: true });
+});
+
+r.post('/reset-password', async (req, res) => {
+  const b = parse(z.object({
+    token: z.string().min(16),
+    newPassword: z.string().min(8, 'Use at least 8 characters')
+  }), req.body);
+  const user = await prisma.user.findFirst({
+    where: { resetTokenHash: hashReset(b.token), resetTokenExpiry: { gt: new Date() } }
+  });
+  if (!user || user.suspended) throw new HttpError(400, 'This reset link is invalid or has expired.');
+  await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      passwordHash: await bcrypt.hash(b.newPassword, 10),
+      resetTokenHash: null,
+      resetTokenExpiry: null,
+      tokenVersion: { increment: 1 }
+    }
+  });
+  res.json({ ok: true });
 });
 
 const MAX_MFA_TRIES = 5;
@@ -143,17 +191,31 @@ r.post('/mfa/recovery-codes', requireAuth, adminOnly, async (req, res) => {
 });
 
 r.get('/me', requireAuth, async (req, res) => {
-  const rider = await prisma.rider.findUnique({ where: { userId: req.user.id }, select: { id: true, status: true } });
-  const [staff, memberships] = await Promise.all([
+  const [rider, staff, venues, memberships, mods] = await Promise.all([
+    prisma.rider.findUnique({ where: { userId: req.user.id }, select: { id: true, status: true } }),
     prisma.clubStaff.findMany({ where: { userId: req.user.id }, include: { club: { select: { id: true, name: true, slug: true, status: true } } } }),
-    prisma.membership.findMany({ where: { userId: req.user.id }, include: { club: { select: { id: true, name: true, slug: true } } } })
+    prisma.venue.findMany({
+      where: { userId: req.user.id },
+      select: {
+        id: true, clubId: true, name: true, location: true, locationId: true,
+        city: true, postcode: true, lat: true, lng: true,
+        addressLine: true, phone: true, hours: true,
+        taxRateBps: true, returnWindowDays: true, shipFeeCents: true,
+        sports: true, upiQrUrl: true
+      }
+    }),
+    prisma.membership.findMany({ where: { userId: req.user.id }, include: { club: { select: { id: true, name: true, slug: true } } } }),
+    getClubModules()
   ]);
+  const venueByClub = new Map(venues.map((v) => [v.clubId, v]));
   res.json({
     user: publicUser(req.user),
     caps: capsFor(req.user),
-    clubs: staff.map((s) => ({ ...s.club, role: s.role })),
+    clubs: staff.map((s) => ({ ...s.club, role: s.role, venue: venueByClub.get(s.clubId) || null })),
     mfa: req.user.isAdmin ? { enabled: !!req.user.totpEnabledAt, required: config.adminMfaRequired } : undefined,
-    memberships,
+    memberships: mods.members
+      ? memberships
+      : memberships.map((m) => ({ ...m, isMember: false, memberNo: null, balanceCents: 0, limitCents: 0 })),
     rider
   });
 });

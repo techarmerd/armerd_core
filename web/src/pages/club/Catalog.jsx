@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useClub } from '../../components/Layouts.jsx';
 import { useClubApi } from '../../clubApi.js';
-import { useApi, Loading, ErrorBox, Empty, Pill, Modal, useAction, useToast } from '../../components/ui.jsx';
+import { useApi, Loading, ErrorBox, Empty, Pill, Modal, Field, useAction, useToast } from '../../components/ui.jsx';
 import { Gear } from '../../components/Gear.jsx';
 import { money, toCents, when, SPORTS, currencySymbol } from '../../format.js';
 
@@ -104,19 +104,28 @@ function AddModal({ item, onClose, onAdded }) {
   const [cost, setCost] = useState('');
   const [pos, setPos] = useState(true);
   const [online, setOnline] = useState(true);
+  const defLocId = club.locations?.find((l) => l.isDefault)?.id || club.locations?.[0]?.id || '';
+  const [locationId, setLocationId] = useState(defLocId);
+  const hasMultiVenues = club.role === 'OWNER' && (club.locations?.length || 0) > 1;
   useEffect(() => {
-    if (item) { setRows(item.variants.map((v) => ({ price: (item.suggestedCents / 100).toFixed(2), qty: '', options: v.options }))); setCost(''); setPos(true); setOnline(true); act.setError(null); }
+    if (item) {
+      const defPrice = club.currency === 'INR' ? (item.suggestedCents / 100).toFixed(2) : '';
+      setRows(item.variants.map((v) => ({ price: defPrice, qty: '', options: v.options })));
+      setCost(''); setPos(true); setOnline(true); setLocationId(defLocId); act.setError(null);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item]);
   if (!item) return <Modal open={false} onClose={onClose} title="" />;
 
   const set = (i, patch) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const chosen = rows.map((r, index) => ({ ...r, index })).filter((r) => Number(r.qty) > 0);
+  const pricesValid = chosen.every((r) => Number(r.price) > 0);
   const setAllPrices = (v) => setRows((rs) => rs.map((r) => ({ ...r, price: v })));
   const submit = () => act.run(async () => {
     const res = await api.post(`/catalog/${item.id}/add`, {
       sellPos: pos,
       sellOnline: online,
+      ...(hasMultiVenues && locationId && { locationId }),
       variants: chosen.map((r) => ({ index: r.index, priceCents: toCents(r.price), qty: Math.floor(Number(r.qty)), ...(cost !== '' && { costCents: toCents(cost) }) }))
     });
     onAdded(`${item.brand} ${item.name}`, res);
@@ -136,7 +145,7 @@ function AddModal({ item, onClose, onAdded }) {
               {rows.map((r, i) => (
                 <tr key={i}>
                   <td>{label(r.options)}</td>
-                  <td className="num"><input className="input" style={{ width: 90, textAlign: 'right' }} inputMode="decimal" aria-label={`Price for ${label(r.options)}`} value={r.price} onChange={(e) => set(i, { price: e.target.value })} /></td>
+                  <td className="num"><input className="input" style={{ width: 90, textAlign: 'right' }} inputMode="decimal" aria-label={`Price for ${label(r.options)}`} placeholder={club.currency} value={r.price} onChange={(e) => set(i, { price: e.target.value })} /></td>
                   <td className="num"><input className="input" style={{ width: 80, textAlign: 'right' }} inputMode="numeric" aria-label={`Quantity for ${label(r.options)}`} placeholder="0" value={r.qty} onChange={(e) => set(i, { qty: e.target.value.replace(/[^0-9]/g, '') })} /></td>
                 </tr>
               ))}
@@ -148,14 +157,22 @@ function AddModal({ item, onClose, onAdded }) {
           <label className="small">Your cost each, optional ({currencySymbol(club.currency)}) <input className="input" style={{ width: 90, marginLeft: 6 }} inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} /></label>
         </div>
         <div className="stack" style={{ gap: 6 }}>
+          {hasMultiVenues && (
+            <label className="small">Add opening stock to venue
+              <select className="input" style={{ width: 'auto', marginLeft: 8 }} value={locationId || defLocId} onChange={(e) => setLocationId(e.target.value)}>
+                {club.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+              </select>
+            </label>
+          )}
           <label className="check"><input type="checkbox" checked={pos} onChange={(e) => setPos(e.target.checked)} />Sell in store (Point of Sale)</label>
           <label className="check"><input type="checkbox" checked={online} onChange={(e) => setOnline(e.target.checked)} />Sell online to players near the club (pickup and same-day delivery)</label>
         </div>
         <ErrorBox error={act.error} />
+        {club.currency !== 'INR' && <span className="small muted">Suggested INR reference: {money(item.suggestedCents, 'INR')} · enter your price in {club.currency}.</span>}
         <div className="row" style={{ justifyContent: 'flex-end' }}>
           <button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn primary" disabled={act.busy || chosen.length === 0} onClick={submit}>
-            {chosen.length === 0 ? 'Enter a quantity to add' : `Add ${chosen.length} option${chosen.length === 1 ? '' : 's'} · ${chosen.reduce((s, r) => s + Number(r.qty), 0)} in stock`}
+          <button className="btn primary" disabled={act.busy || chosen.length === 0 || !pricesValid} onClick={submit}>
+            {chosen.length === 0 ? 'Enter a quantity to add' : !pricesValid ? `Enter price in ${club.currency}` : `Add ${chosen.length} option${chosen.length === 1 ? '' : 's'} · ${chosen.reduce((s, r) => s + Number(r.qty), 0)} in stock`}
           </button>
         </div>
       </div>

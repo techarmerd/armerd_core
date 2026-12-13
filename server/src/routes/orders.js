@@ -3,9 +3,9 @@ import { z } from 'zod';
 import { prisma } from '../lib/db.js';
 import { parse, notFound, badRequest, forbidden } from '../lib/http.js';
 import { getClubModules, requireModule } from '../lib/features.js';
-import { roles, actorName } from '../lib/auth.js';
+import { roles, actorName, staffVenueLocationId, venueOverrides } from '../lib/auth.js';
 import { audit } from '../lib/audit.js';
-import { defaultLocationId } from '../lib/stock.js';
+import { defaultLocationId, requireClubLocation } from '../lib/stock.js';
 import { createOrder } from '../lib/checkout.js';
 import { printData } from '../lib/receipts.js';
 import { renderEscpos } from '../lib/escpos.js';
@@ -18,9 +18,9 @@ const saleSchema = z.object({
   locationId: z.string().optional(),
   membershipId: z.string().optional().nullable(),
   customerName: z.string().trim().optional(),
-  paymentMethod: z.enum(['CARD', 'CASH', 'ACCOUNT']),
+  paymentMethod: z.enum(['CARD', 'CASH', 'UPI']),
+  useStoreCredit: z.boolean().optional(),
   discount: z.object({ percent: z.number().min(0).max(100).optional(), cents: z.number().int().min(0).optional(), reason: z.string().trim().max(60).optional() }).refine((d) => d.percent != null || d.cents != null, 'Enter a discount').optional(),
-  payments: z.array(z.object({ method: z.enum(['CARD', 'CASH', 'ACCOUNT']), cents: z.number().int().min(1) })).min(2).max(3).optional(),
   lines: z.array(z.object({
     variantId: z.string(),
     qty: z.number().int().positive(),
@@ -31,23 +31,26 @@ const saleSchema = z.object({
 r.post('/pos/sale', roles('OWNER', 'STAFF'), async (req, res) => {
   const body = parse(saleSchema, req.body);
   const mods = await getClubModules();
-  if (!mods.members && (body.membershipId || body.paymentMethod === 'ACCOUNT' || body.payments?.some((p) => p.method === 'ACCOUNT'))) {
+  if (!mods.members && (body.membershipId || body.useStoreCredit)) {
     throw forbidden('Members & billing is currently locked.');
   }
-  const locationId = body.locationId || (await defaultLocationId(req.club.id));
+  const lockedLocId = staffVenueLocationId(req);
+  const locationId = await requireClubLocation(req.club.id, body.locationId, prisma, lockedLocId);
   let membership = null;
   if (body.membershipId) {
     membership = await prisma.membership.findFirst({ where: { id: body.membershipId, clubId: req.club.id } });
     if (!membership) throw badRequest('Member not found');
   }
+  const posClub = req.venue ? venueOverrides(req.club, req.venue) : req.club;
   const order = await prisma.$transaction((tx) => createOrder(tx, {
-    club: req.club, channel: 'POS', fulfilment: 'IN_STORE', paymentMethod: body.paymentMethod,
+    club: posClub, channel: 'POS', fulfilment: 'IN_STORE', paymentMethod: body.paymentMethod,
     membership, customer: membership?.userId ? { id: membership.userId, name: membership.name } : null,
-    customerName: body.customerName || membership?.name, locationId, lines: body.lines,
-    manualDiscount: body.discount, payments: body.payments,
+    customerName: body.customerName || membership?.name, locationId, strictLocation: !!lockedLocId, lines: body.lines,
+    useStoreCredit: body.useStoreCredit,
+    manualDiscount: body.discount,
     staffMaxDiscountPct: req.staff?.role === 'OWNER' ? null : req.club.maxStaffDiscountPct,
     actorKind: req.actorKind, actorName: actorName(req), userId: req.user.id
-  }));
+  }), { timeout: 20000, maxWait: 10000 });
   const full = await prisma.order.findUnique({ where: { id: order.id }, include: orderInclude });
   res.status(201).json(presentOrder(full));
 });
@@ -96,7 +99,7 @@ r.get('/orders/:id/print', async (req, res) => {
 });
 
 r.post('/orders/:id/advance', requireModule('orders'), async (req, res) => {
-  const body = parse(z.object({ collectWith: z.enum(['CARD', 'CASH']).optional(), note: z.string().optional(), pickupCode: z.string().max(20).optional(), riderPin: z.string().max(10).optional(), manualReason: z.string().max(200).optional() }), req.body || {});
+  const body = parse(z.object({ collectWith: z.enum(['CARD', 'CASH', 'UPI', 'ACCOUNT']).optional(), note: z.string().optional(), pickupCode: z.string().max(20).optional(), riderPin: z.string().max(10).optional(), manualReason: z.string().max(200).optional() }), req.body || {});
   const o = await prisma.order.findFirst({ where: { id: req.params.id, clubId: req.club.id } });
   if (!o) throw notFound('Order not found');
   await advanceOrder(o.id, { actorKind: req.actorKind, actorName: actorName(req), ...body, canOverride: req.staff?.role === 'OWNER' });

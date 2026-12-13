@@ -6,7 +6,9 @@ import { useLocation2, LocationGate, COUNTRIES, reachMessage } from '../../locat
 import { useCart } from '../../cart.jsx';
 import { Loading, ErrorBox, Empty, Field, useAction, useApi } from '../../components/ui.jsx';
 import { ClubContact } from '../../components/ClubInfo.jsx';
+import { useMarketplace } from '../../marketplace.jsx';
 import { money, setCurrency } from '../../format.js';
+import { dist } from '../../units.js';
 
 // Loads each club's store info (tax, shipping, name) and current pickup-desk stock for the
 // cart's lines. One cart can span several clubs; which club fulfils what is only decided here,
@@ -40,6 +42,9 @@ function useCheckoutData(groups, loc) {
 export default function Cart() {
   const { user, memberships, refresh } = useAuth();
   const { loc } = useLocation2();
+  const { modules: mods = {} } = useMarketplace();
+  const locationsOn = !!mods.locations;
+  const membersOn = !!mods.members;
   const { groups, setQty, removeClub } = useCart();
   const nav = useNavigate();
   const data = useCheckoutData(groups, loc);
@@ -50,11 +55,51 @@ export default function Cart() {
   const saved = addrs.data || [];
   const defAddr = saved.find((a) => a.isDefault) || saved[0];
 
-  const get = (slug) => state[slug] || { fulfilment: 'PICKUP', pickupEta: 'TODAY', payment: 'CARD', address: defAddr ? { line1: defAddr.line1, city: defAddr.city, postcode: defAddr.postcode, country: defAddr.country } : { line1: '', city: loc?.city || '', postcode: loc?.postcode || '', country: loc?.country || '' }, link: { memberNo: '', lastName: '' } };
-  const set = (slug, patch) => setState((s) => ({ ...s, [slug]: { ...get(slug), ...patch } }));
+  const blankGroup = () => ({
+    fulfilment: 'PICKUP', pickupEta: 'TODAY', payment: 'CARD', useStoreCredit: false,
+    address: defAddr ? { line1: defAddr.line1, city: defAddr.city, postcode: defAddr.postcode, country: defAddr.country } : { line1: '', city: loc?.city || '', postcode: loc?.postcode || '', country: loc?.country || '' },
+    link: { memberNo: '', lastName: '' }
+  });
+  const get = (slug) => state[slug] || blankGroup();
+  const set = (slug, patch) => setState((prev) => {
+    const cur = prev[slug] || blankGroup();
+    const next = typeof patch === 'function' ? patch(cur) : { ...cur, ...patch };
+    return { ...prev, [slug]: next };
+  });
+
+  useEffect(() => {
+    if (!defAddr) return;
+    setState((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      for (const [slug, gs] of Object.entries(prev)) {
+        if (!gs._addrTouched && !gs.address?.line1) {
+          next[slug] = { ...gs, address: { line1: defAddr.line1, city: defAddr.city, postcode: defAddr.postcode, country: defAddr.country } };
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [defAddr?.id]);
 
   if (!groups.length) return <Empty>Your cart is empty. <Link to="/store">Keep shopping</Link></Empty>;
-  if (!loc) return <LocationGate>We need to know where you are to check that these clubs can serve you. Orders only go to players near the club, in the same country.</LocationGate>;
+  if (!loc) return <LocationGate>We need to know where you are to check that these clubs can serve you. Orders only go to players near the venue.</LocationGate>;
+
+  const qtyByVariant = (g) => g.lines.reduce((m, l) => { m[l.variantId] = (m[l.variantId] || 0) + l.qty; return m; }, {});
+  const memberCreditFor = (slug) => memberships?.find((m) => m.club.slug === slug)?.storeCreditCents || 0;
+  const totalsFor = (g) => {
+    const d = data[g.clubSlug];
+    if (!d?.store) return null;
+    const gs = get(g.clubSlug);
+    const goods = g.lines.reduce((s, l) => s + l.qty * (l.priceCents + (l.stringingCents || 0)), 0);
+    const ship = gs.fulfilment === 'SHIP' ? d.store.club.shipFeeCents : 0;
+    const disc = Math.min(gs.promo?.discountCents || 0, goods);
+    const tax = Math.round(((goods - disc) * d.store.club.taxRateBps) / 10000);
+    const beforeCredit = goods - disc + tax + ship;
+    const availCredit = memberCreditFor(g.clubSlug);
+    const credit = gs.useStoreCredit && availCredit > 0 ? Math.min(beforeCredit, availCredit) : 0;
+    return { goods, ship, disc, tax, credit, total: beforeCredit - credit, currency: d.store.club.currency };
+  };
 
   // Blocks placing the order until every club's group has a resolved fulfilment (no unresolved
   // same-day shortfall) and, for delivery, a complete address.
@@ -64,24 +109,27 @@ export default function Cart() {
     if (d.store.club.minOrderCents && g.lines.reduce((s, l) => s + l.qty * (l.priceCents + (l.stringingCents || 0)), 0) - Math.min(get(g.clubSlug).promo?.discountCents || 0, 1e12) < d.store.club.minOrderCents) return true;
     if (!d.reach?.pickupOk) return true; // too far, or another country
     const gs = get(g.clubSlug);
+    const qv = qtyByVariant(g);
+    const cardsOff = d.reach?.status?.cardPayments === false;
+    const canAccount = membersOn && !!memberships?.find((m) => m.club.slug === g.clubSlug)?.isMember;
+    const t = totalsFor(g);
+    const effPay = gs.fulfilment === 'SHIP' && gs.payment === 'PAY_AT_PICKUP' ? (cardsOff && canAccount ? 'ACCOUNT' : 'CARD') : gs.payment === 'ACCOUNT' && !canAccount ? 'CARD' : gs.payment;
+    if (cardsOff && effPay === 'CARD' && t?.total > 0) return true;
     if (gs.fulfilment === 'SHIP') return !d.reach.deliveryOk || !gs.address.line1 || !gs.address.city || !gs.address.postcode || !gs.address.country;
-    const short = g.lines.some((l) => l.qty > (d.availability?.stock?.[l.variantId]?.atPickup ?? 0));
-    return short && gs.pickupEta !== 'NEXT_DAY';
+    const short = g.lines.some((l) => qv[l.variantId] > (d.availability?.stock?.[l.variantId]?.atPickup ?? 0));
+    return locationsOn ? (short && gs.pickupEta !== 'NEXT_DAY') : short;
   });
 
-  const grandTotal = groups.reduce((sum, g) => {
-    const d = data[g.clubSlug];
-    if (!d?.store) return sum;
-    const gs = get(g.clubSlug);
-    const goods = g.lines.reduce((s, l) => s + l.qty * (l.priceCents + (l.stringingCents || 0)), 0);
-    const ship = gs.fulfilment === 'SHIP' ? d.store.club.shipFeeCents : 0;
-    const disc = Math.min(gs.promo?.discountCents || 0, goods);
-    const tax = Math.round(((goods - disc) * d.store.club.taxRateBps) / 10000);
-    return sum + goods - disc + tax + ship;
-  }, 0);
+  const byCurrency = {};
+  for (const g of groups) {
+    const t = totalsFor(g);
+    if (!t) continue;
+    byCurrency[t.currency] = (byCurrency[t.currency] || 0) + t.total;
+  }
+  const currencyList = Object.entries(byCurrency);
+  const grandTotal = currencyList.length === 1 ? currencyList[0][1] : 0;
 
-  // One cart only ever holds clubs from the player's own country, so one currency covers it.
-  setCurrency(groups.map((g) => data[g.clubSlug]?.store?.club?.currency).find(Boolean) || 'INR');
+  setCurrency(currencyList[0]?.[0] || 'INR');
 
   const linkMembership = (slug) => act.run(async () => {
     await post(`/store/${slug}/join`, get(slug).link);
@@ -95,11 +143,16 @@ export default function Cart() {
     const ids = [];
     for (const g of groups) {
       const gs = get(g.clubSlug);
+      const d = data[g.clubSlug];
+      const cardsOff = d?.reach?.status?.cardPayments === false;
+      const canAccount = membersOn && !!memberships?.find((m) => m.club.slug === g.clubSlug)?.isMember;
+      const paymentMethod = gs.fulfilment === 'SHIP' && gs.payment === 'PAY_AT_PICKUP' ? (cardsOff && canAccount ? 'ACCOUNT' : 'CARD') : gs.payment === 'ACCOUNT' && !canAccount ? 'CARD' : gs.payment;
       setPlacing(g.clubSlug);
-      const anyLocation = gs.fulfilment === 'SHIP' || gs.pickupEta === 'NEXT_DAY';
+      const pickupEta = locationsOn ? gs.pickupEta : 'TODAY';
+      const anyLocation = locationsOn && (gs.fulfilment === 'SHIP' || pickupEta === 'NEXT_DAY');
       const r = await post(`/store/${g.clubSlug}/checkout`, {
-        fulfilment: gs.fulfilment, paymentMethod: gs.payment, anyLocation, location: { lat: loc.lat, lng: loc.lng },
-        ...(gs.fulfilment === 'PICKUP' && { pickupEta: gs.pickupEta }),
+        fulfilment: gs.fulfilment, paymentMethod, anyLocation, useStoreCredit: !!gs.useStoreCredit, location: { lat: loc.lat, lng: loc.lng },
+        ...(gs.fulfilment === 'PICKUP' && { pickupEta }),
         ...(gs.fulfilment === 'SHIP' && { shipAddress: gs.address }),
         ...(gs.promoApplied && { promoCode: gs.promoApplied }),
         lines: g.lines.map((l) => ({ variantId: l.variantId, qty: l.qty, ...(l.stringing && { stringing: l.stringing }) }))
@@ -123,32 +176,30 @@ export default function Cart() {
             <ClubCheckoutGroup
               key={g.clubSlug} group={g} data={data[g.clubSlug]} state={get(g.clubSlug)}
               onChange={(patch) => set(g.clubSlug, patch)} saved={saved} onQty={setQty} onRemove={() => removeClub(g.clubSlug)} user={user} memberships={memberships}
-              onLink={() => linkMembership(g.clubSlug)} linkBusy={act.busy}
+              onLink={() => linkMembership(g.clubSlug)} linkBusy={act.busy} locationsOn={locationsOn} membersOn={membersOn}
             />
           ))}
         </div>
         <aside className="card pad stack">
           <h2>Order summary</h2>
           {groups.map((g) => {
-            const d = data[g.clubSlug];
-            if (!d?.store) return <div key={g.clubSlug} className="small muted">Loading {g.clubName}…</div>;
+            const t = totalsFor(g);
+            if (!t) return <div key={g.clubSlug} className="small muted">Loading {g.clubName}…</div>;
             const gs = get(g.clubSlug);
-            const goods = g.lines.reduce((s, l) => s + l.qty * (l.priceCents + (l.stringingCents || 0)), 0);
-            const ship = gs.fulfilment === 'SHIP' ? d.store.club.shipFeeCents : 0;
-            const disc = Math.min(gs.promo?.discountCents || 0, goods);
-            const tax = Math.round(((goods - disc) * d.store.club.taxRateBps) / 10000);
             return (
               <div key={g.clubSlug} className="kv" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 2 }}>
-                <div className="spread"><strong>{g.clubName}</strong><span>{money(goods - disc + tax + ship)}</span></div>
-                <span className="small muted">{gs.fulfilment === 'SHIP' ? 'Delivery' : gs.pickupEta === 'NEXT_DAY' ? 'Next-day pickup' : 'Pickup today'}</span>
+                <div className="spread"><strong>{g.clubName}</strong><span>{money(t.total, t.currency)}</span></div>
+                <span className="small muted">{gs.fulfilment === 'SHIP' ? 'Delivery' : (locationsOn && gs.pickupEta === 'NEXT_DAY') ? 'Next-day pickup' : locationsOn ? 'Pickup today' : 'Pickup at venue'}</span>
               </div>
             );
           })}
-          <div className="kv" style={{ fontSize: 18 }}><strong>Total</strong><strong>{money(grandTotal)}</strong></div>
+          {currencyList.length <= 1
+            ? <div className="kv" style={{ fontSize: 18 }}><strong>Total</strong><strong>{money(grandTotal, currencyList[0]?.[0])}</strong></div>
+            : currencyList.map(([cur, amt]) => <div key={cur} className="kv" style={{ fontSize: 16 }}><strong>Total ({cur})</strong><strong>{money(amt, cur)}</strong></div>)}
           <ErrorBox error={act.error} />
           {user ? (
             <button className="btn accent big" disabled={act.busy || blocked} onClick={placeAll}>
-              {act.busy ? `Placing order at ${groups.find((g) => g.clubSlug === placing)?.clubName || '…'}` : groups.length > 1 ? `Place ${groups.length} orders · ${money(grandTotal)}` : `Place order · ${money(grandTotal)}`}
+              {act.busy ? `Placing order at ${groups.find((g) => g.clubSlug === placing)?.clubName || '…'}` : groups.length > 1 ? `Place ${groups.length} orders${currencyList.length === 1 ? ' · ' + money(grandTotal, currencyList[0][0]) : ''}` : `Place order · ${money(grandTotal, currencyList[0]?.[0])}`}
             </button>
           ) : <Link className="btn primary big" to="/login?next=/cart">Sign in to check out</Link>}
         </aside>
@@ -157,49 +208,58 @@ export default function Cart() {
   );
 }
 
-function ClubCheckoutGroup({ group, data, state, saved = [], onChange, onQty, onRemove, user, memberships, onLink, linkBusy }) {
+function ClubCheckoutGroup({ group, data, state, saved = [], onChange, onQty, onRemove, user, memberships, onLink, linkBusy, locationsOn, membersOn }) {
   // The discount for this cart: any automatic sale, plus a coupon code if the player applied one.
-  const linesKey = group.lines.map((l) => l.variantId + ':' + l.qty).join(',');
+  const linesKey = group.lines.map((l) => l.variantId + ':' + l.qty + ':' + (l.stringing ? 1 : 0)).join(',');
   useEffect(() => {
     let off = false;
     (async () => {
       try {
-        const r = await post(`/store/${group.clubSlug}/promo-preview`, { lines: group.lines.map((l) => ({ variantId: l.variantId, qty: l.qty })), code: state.promoApplied || undefined });
+        const r = await post(`/store/${group.clubSlug}/promo-preview`, {
+          lines: group.lines.map((l) => ({ variantId: l.variantId, qty: l.qty, hasStringing: !!l.stringing })),
+          code: state.promoApplied || undefined
+        });
         if (!off) onChange({ promo: r });
       } catch { /* the server checks again at checkout */ }
     })();
     return () => { off = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linesKey, state.promoApplied, group.clubSlug]);
-  // Until online card payment is live, steer the cart to pay at pickup so checkout doesn't fail.
+  const member = memberships?.find((m) => m.club.slug === group.clubSlug);
+  const canAccount = membersOn && !!member?.isMember;
   const cardsClosed = data?.reach?.status?.cardPayments === false;
-  useEffect(() => { if (cardsClosed && state.payment === 'CARD') onChange({ payment: 'PAY_AT_PICKUP' }); }, [cardsClosed, state.payment]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (cardsClosed && state.fulfilment === 'PICKUP' && state.payment === 'CARD') onChange({ payment: 'PAY_AT_PICKUP' });
+    else if (state.fulfilment === 'SHIP' && state.payment === 'PAY_AT_PICKUP') onChange({ payment: !cardsClosed ? 'CARD' : canAccount ? 'ACCOUNT' : 'CARD' });
+  }, [cardsClosed, state.fulfilment, state.payment, canAccount]); // eslint-disable-line react-hooks/exhaustive-deps
   if (data?.error) return <section className="card pad stack"><h2>{group.clubName}</h2><ErrorBox error={data.error} /></section>;
   if (!data?.store) return <section className="card pad"><Loading what={`Checking ${group.clubName}`} /></section>;
   const { club } = data.store;
   const reach = data.reach;
   const farMsg = reachMessage(club, reach);
-  const member = memberships?.find((m) => m.club.slug === group.clubSlug);
-  const canAccount = !!member?.isMember;
 
-  // Which lines are short at the front desk right now — the only thing that blocks same-day pickup.
-  const short = group.lines.filter((l) => l.qty > (data.availability?.stock?.[l.variantId]?.atPickup ?? 0));
-  const anyStockAnywhere = group.lines.every((l) => (data.availability?.stock?.[l.variantId]?.total ?? 0) >= l.qty);
-  const needsFallback = state.fulfilment === 'PICKUP' && short.length > 0 && state.pickupEta !== 'NEXT_DAY';
+  const qv = group.lines.reduce((m, l) => { m[l.variantId] = (m[l.variantId] || 0) + l.qty; return m; }, {});
+  const short = group.lines.filter((l) => qv[l.variantId] > (data.availability?.stock?.[l.variantId]?.atPickup ?? 0));
+  const anyStockAnywhere = Object.entries(qv).every(([vid, q]) => (data.availability?.stock?.[vid]?.total ?? 0) >= q);
+  const needsFallback = locationsOn && state.fulfilment === 'PICKUP' && short.length > 0 && state.pickupEta !== 'NEXT_DAY';
+  const shortLocked = !locationsOn && state.fulfilment === 'PICKUP' && short.length > 0;
 
   const goods = group.lines.reduce((s, l) => s + l.qty * (l.priceCents + (l.stringingCents || 0)), 0);
   const ship = state.fulfilment === 'SHIP' ? club.shipFeeCents : 0;
   const disc = Math.min(state.promo?.discountCents || 0, goods);
   const tax = Math.round(((goods - disc) * club.taxRateBps) / 10000);
-  const total = goods - disc + tax + ship;
+  const beforeCredit = goods - disc + tax + ship;
+  const availCredit = member?.storeCreditCents || 0;
+  const creditApplied = state.useStoreCredit && availCredit > 0 ? Math.min(beforeCredit, availCredit) : 0;
+  const total = beforeCredit - creditApplied;
   const belowMin = club.minOrderCents && goods - disc < club.minOrderCents;
   const pay = state.payment === 'PAY_AT_PICKUP' && state.fulfilment === 'SHIP' ? 'CARD' : state.payment === 'ACCOUNT' && !canAccount ? 'CARD' : state.payment;
 
   const cardsOff = reach?.status?.cardPayments === false;
   const PAYMENTS = [
     ...(cardsOff ? [] : [['CARD', 'Card', 'Charged now']]),
-    ['ACCOUNT', 'Member account', canAccount ? `Added to your ${club.name} statement` : 'Link your membership first'],
-    ['PAY_AT_PICKUP', 'Pay at pickup', state.fulfilment === 'SHIP' ? 'Only for pickup orders' : 'Card or cash at the desk']
+    ...(membersOn ? [['ACCOUNT', 'Member account', canAccount ? `Added to your ${club.name} statement` : 'Link your membership first']] : []),
+    ['PAY_AT_PICKUP', 'Pay at pickup', state.fulfilment === 'SHIP' ? 'Only for pickup orders' : 'Pay when you collect at the desk']
   ];
 
   return (
@@ -216,7 +276,8 @@ function ClubCheckoutGroup({ group, data, state, saved = [], onChange, onQty, on
           <div className="row" style={{ gap: 6 }}>
             <button className="qty" aria-label="Decrease" onClick={() => onQty(l.key, l.qty - 1)}>−</button>
             <span className="mono">{l.qty}</span>
-            <button className="qty" aria-label="Increase" onClick={() => onQty(l.key, l.qty + 1)}>+</button>
+            <button className="qty" aria-label="Increase" disabled={qv[l.variantId] >= Math.min(20, data.availability?.stock?.[l.variantId]?.total ?? 20)} onClick={() => onQty(l.key, l.qty + 1)}>+</button>
+            <button type="button" className="linkbtn small" style={{ marginLeft: 8 }} onClick={() => onQty(l.key, 0)}>Remove</button>
           </div>
         </div>
       ))}
@@ -232,10 +293,15 @@ function ClubCheckoutGroup({ group, data, state, saved = [], onChange, onQty, on
           <strong>Pick up at the pro shop</strong><span className="sub">Free{club.addressLine ? ' · ' + club.addressLine : ' · we tell you when it’s ready'}</span>
         </button>
         <button disabled={!reach?.deliveryOk} style={{ opacity: reach?.deliveryOk ? 1 : 0.55 }} className={'choice ' + (state.fulfilment === 'SHIP' ? 'on' : '')} onClick={() => onChange({ fulfilment: 'SHIP' })}>
-          <strong>Deliver to me</strong><span className="sub">{reach?.deliveryOk ? `${money(club.shipFeeCents)} · same-day` : reach?.status?.deliveryReason ? reach.status.deliveryReason : reach?.inRange ? `Same-day delivery reaches ${club.deliveryRadiusMi} mi from the club` : 'Not available in your area'}</span>
+          <strong>Deliver to me</strong><span className="sub">{reach?.deliveryOk ? `${money(club.shipFeeCents, club.currency)} · same-day` : reach?.status?.deliveryReason ? reach.status.deliveryReason : reach?.inRange ? `Same-day delivery reaches ${dist(club.deliveryRadiusMi, club.country)} from the club` : 'Not available in your area'}</span>
         </button>
       </div>
 
+      {shortLocked && (
+        <div className="banner">
+          {short.length === group.lines.length ? 'None of the items in this order have' : 'Some items in this order don’t have'} enough stock at {club.name} right now. Reduce the quantity or remove an item to continue.
+        </div>
+      )}
       {needsFallback && (
         <div className="banner">
           {short.length === group.lines.length ? 'Nothing in this order' : 'Part of this order'} isn’t on the shelf at {club.name} today, so it can’t be picked up right now.
@@ -246,9 +312,13 @@ function ClubCheckoutGroup({ group, data, state, saved = [], onChange, onQty, on
           </div>
         </div>
       )}
-      {state.fulfilment === 'PICKUP' && !needsFallback && (
-        <span className="small" style={{ color: state.pickupEta === 'NEXT_DAY' ? 'var(--warn-ink)' : 'var(--muted)' }}>
-          {state.pickupEta === 'NEXT_DAY' ? 'Reserved for next-day pickup — we’ll bring it to the desk.' : 'Everything here is on the shelf, ready for pickup today.'}
+      {state.fulfilment === 'PICKUP' && !needsFallback && !shortLocked && (
+        <span className="small" style={{ color: locationsOn && state.pickupEta === 'NEXT_DAY' ? 'var(--warn-ink)' : 'var(--muted)' }}>
+          {!locationsOn
+            ? `Everything here is in stock at ${club.name}, ready for pickup.`
+            : state.pickupEta === 'NEXT_DAY'
+              ? 'Reserved for next-day pickup — we’ll bring it to the desk.'
+              : 'Everything here is on the shelf, ready for pickup today.'}
         </span>
       )}
 
@@ -258,10 +328,10 @@ function ClubCheckoutGroup({ group, data, state, saved = [], onChange, onQty, on
       )}
       {state.fulfilment === 'SHIP' && (
         <div className="grid g3" style={{ gap: 10 }}>
-          <Field label="Street address"><input autoComplete="street-address" value={state.address.line1} onChange={(e) => onChange({ address: { ...state.address, line1: e.target.value } })} /></Field>
-          <Field label="City"><input autoComplete="address-level2" value={state.address.city} onChange={(e) => onChange({ address: { ...state.address, city: e.target.value } })} /></Field>
-          <Field label="ZIP / pincode"><input autoComplete="postal-code" value={state.address.postcode} onChange={(e) => onChange({ address: { ...state.address, postcode: e.target.value } })} /></Field>
-          <Field label="Country" hint="Must match the club’s country"><select autoComplete="country" value={state.address.country} onChange={(e) => onChange({ address: { ...state.address, country: e.target.value } })}><option value="">Choose</option>{COUNTRIES.map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select></Field>
+          <Field label="Street address"><input autoComplete="street-address" value={state.address.line1} onChange={(e) => onChange({ _addrTouched: true, address: { ...state.address, line1: e.target.value } })} /></Field>
+          <Field label="City"><input autoComplete="address-level2" value={state.address.city} onChange={(e) => onChange({ _addrTouched: true, address: { ...state.address, city: e.target.value } })} /></Field>
+          <Field label="ZIP / pincode"><input autoComplete="postal-code" value={state.address.postcode} onChange={(e) => onChange({ _addrTouched: true, address: { ...state.address, postcode: e.target.value } })} /></Field>
+          <Field label="Country" hint="Must match the club’s country"><select autoComplete="country" value={state.address.country} onChange={(e) => onChange({ _addrTouched: true, address: { ...state.address, country: e.target.value } })}><option value="">Choose</option>{COUNTRIES.map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select></Field>
         </div>
       )}
       {state.fulfilment === 'SHIP' && state.address.line1 && !saved.some((a) => a.line1.toLowerCase() === state.address.line1.toLowerCase() && a.postcode.toLowerCase() === state.address.postcode.toLowerCase()) && (
@@ -269,13 +339,13 @@ function ClubCheckoutGroup({ group, data, state, saved = [], onChange, onQty, on
       )}
 
       <h3>Payment for this order</h3>
-      <div className="grid g3" style={{ gap: 10 }}>
+      <div className={'grid ' + (PAYMENTS.length >= 3 ? 'g3' : PAYMENTS.length === 2 ? 'g2' : '')} style={{ gap: 10 }}>
         {PAYMENTS.map(([k, label, sub]) => {
           const disabled = (k === 'ACCOUNT' && !canAccount) || (k === 'PAY_AT_PICKUP' && state.fulfilment === 'SHIP');
           return <button key={k} disabled={disabled} className={'choice ' + (pay === k ? 'on' : '')} style={{ opacity: disabled ? 0.55 : 1 }} onClick={() => onChange({ payment: k })}><strong>{label}</strong><span className="sub">{sub}</span></button>;
         })}
       </div>
-      {user && !canAccount && (
+      {membersOn && user && !canAccount && (
         <div className="card pad stack" style={{ background: '#faf9f5', gap: 10 }}>
           <span className="small">Member at {club.name}? Link your membership to charge to your account.</span>
           <div className="row">
@@ -295,11 +365,18 @@ function ClubCheckoutGroup({ group, data, state, saved = [], onChange, onQty, on
       {state.promo?.error && <span className="small" style={{ color: 'var(--warn-ink)' }}>{state.promo.error}</span>}
       {state.promo?.label && !state.promo.error && <span className="small" style={{ color: 'var(--lime-ink)' }}>{state.promo.label} applied</span>}
       {belowMin && <div className="banner">{club.name} has a {money(club.minOrderCents)} minimum for online orders. Add {money(club.minOrderCents - (goods - disc))} more.</div>}
-      <div className="kv"><span>Subtotal</span><span>{money(goods)}</span></div>
-      {disc > 0 && <div className="kv"><span>Discount{state.promo?.label ? ' (' + state.promo.label + ')' : ''}</span><span>−{money(disc)}</span></div>}
-      {ship > 0 && <div className="kv"><span>Delivery</span><span>{money(ship)}</span></div>}
-      <div className="kv"><span>Tax</span><span>{money(tax)}</span></div>
-      <div className="kv"><strong>Total for {club.name}</strong><strong>{money(total)}</strong></div>
+      <div className="kv"><span>Subtotal</span><span>{money(goods, club.currency)}</span></div>
+      {disc > 0 && <div className="kv"><span>Discount{state.promo?.label ? ' (' + state.promo.label + ')' : ''}</span><span>−{money(disc, club.currency)}</span></div>}
+      {ship > 0 && <div className="kv"><span>Delivery</span><span>{money(ship, club.currency)}</span></div>}
+      <div className="kv"><span>Tax</span><span>{money(tax, club.currency)}</span></div>
+      {availCredit > 0 && (
+        <label className="check">
+          <input type="checkbox" checked={!!state.useStoreCredit} onChange={(e) => onChange({ useStoreCredit: e.target.checked })} />
+          <span>Use store credit ({money(availCredit, club.currency)} available)</span>
+        </label>
+      )}
+      {creditApplied > 0 && <div className="kv" style={{ color: 'var(--lime-ink)' }}><span>Store credit applied</span><span>−{money(creditApplied, club.currency)}</span></div>}
+      <div className="kv"><strong>Total for {club.name}</strong><strong>{money(total, club.currency)}</strong></div>
     </section>
   );
 }

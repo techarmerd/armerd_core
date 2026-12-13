@@ -12,9 +12,10 @@ export default function Setup() {
   const actions = {
     details: null,
     sports: <Link className="btn small" to={base + '/team'}>Edit</Link>,
+    location: <Link className="btn small primary" to={base + '/team'}>Set location</Link>,
     payments: <button className="btn small primary" disabled={busy} onClick={() => act(() => capi.post('/payments/connect'))}>Connect payouts</button>,
     inventory: <><Link className="btn small primary" to={base + '/inventory/import'}>Import a sheet</Link><Link className="btn small" to={base + '/inventory/new'}>Add one product</Link></>,
-    staff: <Link className="btn small" to={base + '/team'}>Invite staff</Link>,
+    staff: <Link className="btn small" to={base + '/team'}>Add venues</Link>,
     members: <Link className="btn small" to={base + '/members'}>Import members</Link>
   };
   const ready = club.checklist.filter((i) => i.required).every((i) => i.done);

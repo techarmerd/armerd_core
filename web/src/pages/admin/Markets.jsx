@@ -14,6 +14,7 @@ export default function Markets() {
   if (error) return <ErrorBox error={error} />;
   if (!data) return <Loading />;
   const toggle = (m) => run(`${m.enabled ? 'Switch off' : 'Switch on'} ${m.name}`, `/admin/markets/${m.code}`, { enabled: !m.enabled }, { method: 'PUT' });
+  const toggleCity = (m, c) => run(`${c.enabled !== false ? 'Switch off' : 'Switch on'} ${c.city}`, `/admin/markets/${m.code}/cities`, { city: c.city, enabled: c.enabled === false }, { method: 'PUT' });
   return (
     <>
       <div className="page-head"><div><div className="sub">Where Armerd operates: currency, default tax, delivery reach and exchange rates</div><h1>Markets</h1></div>
@@ -22,7 +23,7 @@ export default function Markets() {
         <Kpi label="Markets" value={data.length} note={`${data.filter((m) => m.enabled).length} switched on`} />
         <Kpi label="Clubs" value={data.reduce((s, m) => s + m.clubs, 0)} note={`${data.reduce((s, m) => s + m.liveClubs, 0)} live`} />
         <Kpi label="Currencies" value={new Set(data.map((m) => m.currency)).size} note={[...new Set(data.map((m) => m.currency))].join(' · ')} />
-        <Kpi label="Cities with clubs" value={data.reduce((s, m) => s + m.cities.length, 0)} />
+        <Kpi label="Cities with clubs" value={data.reduce((s, m) => s + m.cities.length, 0)} note={`${data.reduce((s, m) => s + m.cities.filter((c) => c.enabled !== false).length, 0)} active`} />
       </div>
       <ErrorBox error={act.error} />
       <div className="grid g2">
@@ -41,8 +42,20 @@ export default function Markets() {
             </div>
             <div className="kv"><span>Clubs</span><span>{m.liveClubs} live · {m.clubs} total</span></div>
             {m.mismatched > 0 && <div className="banner">{m.mismatched} club{m.mismatched > 1 ? 's here price' : ' here prices'} in a different currency than this market.</div>}
-            <div className="chips">{m.cities.map((c) => <span key={c.city} className="pill">{c.city}{c.clubs > 1 ? ` · ${c.clubs}` : ''}</span>)}{m.cities.length === 0 && <span className="muted small">No clubs yet.</span>}</div>
-            {!m.enabled && <span className="small muted">Clubs in this market are hidden from players and can’t take online orders.</span>}
+            {m.cities.length > 0 && can('markets') && <span className="small muted">Cities (click to switch on or off)</span>}
+            <div className="chips">
+              {m.cities.map((c) => (
+                can('markets') && c.city !== 'Unknown'
+                  ? <button key={c.city} type="button" className={'chip' + (c.enabled !== false ? ' on' : '')} style={c.enabled === false ? { opacity: 0.65 } : undefined} disabled={act.busy} aria-pressed={c.enabled !== false} onClick={() => toggleCity(m, c)}>{c.city}{c.clubs > 1 ? ` · ${c.clubs}` : ''} · {c.enabled !== false ? 'On' : 'Off'}</button>
+                  : <span key={c.city} className={'pill ' + (c.enabled === false ? 'warn' : '')}>{c.city}{c.clubs > 1 ? ` · ${c.clubs}` : ''}{c.enabled === false ? ' · Off' : ''}</span>
+              ))}
+              {m.cities.length === 0 && <span className="muted small">No clubs yet.</span>}
+            </div>
+            {!m.enabled
+              ? <span className="small muted">Clubs in this market are hidden from players and can’t take online orders.</span>
+              : m.cities.some((c) => c.enabled === false) && (
+                <span className="small muted">Switched-off cities are hidden from players and their venues can’t take online orders.</span>
+              )}
           </section>
         ))}
       </div>

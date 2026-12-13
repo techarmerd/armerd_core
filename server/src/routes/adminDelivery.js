@@ -120,9 +120,17 @@ r.post('/delivery/deliveries/:id/retry', needs('delivery'), async (req, res) => 
   const d = await prisma.delivery.findUnique({ where: { id: req.params.id }, include: { order: true } });
   if (!d) throw notFound('Delivery not found');
   if (d.status !== 'FAILED') throw badRequest('Only a failed delivery can be retried.');
-  // The parcel is with the rider or back at the club; either way it needs a rider again and a fresh handover.
-  await prisma.delivery.update({ where: { id: d.id }, data: { status: 'READY', riderId: null, batchId: null, failedReason: null, failedNote: null, dropAttempts: 0, readyAt: new Date() } });
-  await prisma.orderEvent.create({ data: { orderId: d.orderId, message: 'Delivery re-booked by Armerd · ' + why, actorKind: 'ADMIN' } });
+  // Reset both delivery AND order back to READY so the next rider's pickup PIN can be verified at handover.
+  await prisma.$transaction(async (tx) => {
+    await tx.delivery.update({
+      where: { id: d.id },
+      data: { status: 'READY', riderId: null, batchId: null, failedReason: null, failedNote: null, dropAttempts: 0, pickupAttempts: 0, pickedUpAt: null, readyAt: new Date() }
+    });
+    if (d.order.status === 'SHIPPED') {
+      await tx.order.update({ where: { id: d.orderId }, data: { status: 'READY' } });
+    }
+    await tx.orderEvent.create({ data: { orderId: d.orderId, message: 'Delivery re-booked by Armerd · ' + why, actorKind: 'ADMIN' } });
+  });
   if (d.batchId) await refreshBatch(d.batchId);
   await dispatchCountry(d.country);
   await audit(req, { action: 'admin.delivery_retry', target: orderNo(d.order.seq), data: { reason: why } });

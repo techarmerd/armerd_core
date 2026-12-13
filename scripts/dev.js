@@ -1,7 +1,16 @@
-// Runs the API (port 4000) and the web app (port 5173) together; Ctrl+C stops both.
-import { spawn } from 'node:child_process';
+// Applies any pending DB migrations, then runs the API (port 4000) and the web app (port 5173) together.
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+if (fs.existsSync('server/.env')) {
+  const m = spawnSync(
+    process.execPath,
+    ['--env-file=server/.env', 'server/node_modules/prisma/build/index.js', 'migrate', 'deploy', '--schema=server/prisma/schema.prisma'],
+    { encoding: 'utf8' }
+  );
+  if (m.status !== 0 && m.stderr) console.warn(`[db] migration check skipped: ${m.stderr.trim().split('\n').pop()}`);
+}
 const procs = [
   ['api', ['--prefix', 'server', 'run', 'dev']],
   ['web', ['--prefix', 'web', 'run', 'dev']]

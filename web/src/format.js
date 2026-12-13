@@ -30,10 +30,13 @@ export const when = (d) => {
 
 export const optText = (options) => Object.values(options || {}).join(' · ');
 
-export const titleCase = (s) => (s || '').toLowerCase().replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
+export const titleCase = (s) => (s === 'UPI' ? 'UPI' : (s || '').toLowerCase().replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase()));
 
 export const COUNTRY_NAMES = { US: 'United States', IN: 'India', GB: 'United Kingdom', AU: 'Australia', CA: 'Canada' };
-export const SPORTS = ['Badminton', 'Pickleball', 'Padel', 'Basketball', 'Table Tennis'];
+export const SPORTS = [
+  'Badminton', 'Pickleball', 'Padel', 'Basketball', 'Table Tennis',
+  'Squash', 'Tennis', 'Cricket', 'Football', 'Volleyball', 'Swimming', 'Cycling'
+];
 
 export const initials = (name) => (name || '').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
 

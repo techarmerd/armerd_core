@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth, homeFor } from '../../auth.jsx';
-import { api } from '../../api.js';
+import { api, post } from '../../api.js';
+import { useMarketplace } from '../../marketplace.jsx';
 import { Field, ErrorBox, useAction } from '../../components/ui.jsx';
 import { Mark } from '../../components/Logo.jsx';
 import { HeroArt } from '../../components/Gear.jsx';
 
-const PLAYER_POINTS = ['Stock from clubs near you across 5 core sports', 'Same-day delivery or free pickup', 'Stringing on any racket, tracked to the door'];
+const PLAYER_POINTS = ['Stock from clubs near you across 12 sports', 'Same-day delivery or free pickup', 'Stringing on any racket, tracked to the door'];
 const CLUB_POINTS = ['Free inventory, point of sale and member billing', 'Pick items from the Armerd catalogue, add your price and stock', 'Your stock goes live to nearby players the moment it’s in'];
 const RIDER_POINTS = ['Pick up orders from clubs and deliver them the same day', 'Nearby orders are combined into one trip, so you earn more per mile', 'Every pickup and drop-off is confirmed with a code'];
 const ADMIN_POINTS = ['Platform overview and alerts', 'Clubs, onboarding and payouts', 'Every order, user and audit entry'];
@@ -30,7 +31,7 @@ export function AuthSide({ mode = 'player' }) {
           <ul className="auth-points">{points.map((p) => <li key={p}><span aria-hidden="true">✓</span>{p}</li>)}</ul>
         </div>
       </div>
-      <span className="small auth-sports">Badminton · Pickleball · Padel · Basketball · Table Tennis</span>
+      <span className="small auth-sports">Badminton · Pickleball · Padel · Basketball · Table Tennis · Squash · Tennis · Cricket · Football · Volleyball · Swimming · Cycling</span>
     </div>
   );
 }
@@ -70,6 +71,7 @@ const PORTALS = {
 
 export default function Login({ portal = 'player' }) {
   const { login, loginMfa } = useAuth();
+  const { demoMode } = useMarketplace();
   const nav = useNavigate();
   const [params] = useSearchParams();
   const [form, setForm] = useState({ email: '', password: '' });
@@ -89,7 +91,13 @@ export default function Login({ portal = 'player' }) {
         if (r?.mfaRequired) { setMfa({ token: r.mfaToken }); setCode(''); return; }
       }
       const me = await api('/auth/me');
-      nav(next || homeFor(me), { replace: true });
+      const nextClubId = next?.match(/^\/club\/([^/?#]+)(?:[/?#]|$)/)?.[1];
+      const safeNext = nextClubId && !me.clubs?.some((club) => club.id === nextClubId) ? null : next;
+      if (!safeNext && portal === 'club' && !me.clubs?.length && !me.user?.isAdmin && !me.rider) {
+        nav('/start', { replace: true });
+      } else {
+        nav(safeNext || homeFor(me), { replace: true });
+      }
     });
   };
 
@@ -116,6 +124,7 @@ export default function Login({ portal = 'player' }) {
             <>
               <Field label="Email"><input type="email" autoComplete="email" autoFocus required placeholder={P.placeholder} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
               <PasswordField autoComplete="current-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+              <Link to="/forgot-password" className="small muted" style={{ alignSelf: 'flex-end', marginTop: -8 }}>Forgot password?</Link>
               <button className="btn primary big" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
             </>
           )}
@@ -142,15 +151,71 @@ export default function Login({ portal = 'player' }) {
           )}
           {portal === 'admin' && <span className="small muted">Armerd team accounts are issued by Armerd. Players sign in from the header of the shop.</span>}
 
-          <details className="auth-demo">
-            <summary>Try a demo account</summary>
-            <div className="auth-demo-grid">
-              {P.demos.map(([name, email, note]) => (
-                <button type="button" key={email} className="auth-choice" onClick={() => setForm({ email, password: 'armerd123' })}><strong>{name}</strong><span>{note}</span></button>
-              ))}
+          {demoMode && (
+            <details className="auth-demo">
+              <summary>Try a demo account</summary>
+              <div className="auth-demo-grid">
+                {P.demos.map(([name, email, note]) => (
+                  <button type="button" key={email} className="auth-choice" onClick={() => setForm({ email, password: 'armerd123' })}><strong>{name}</strong><span>{note}</span></button>
+                ))}
+              </div>
+              <span className="small muted">Fills in the email and password <span className="mono">armerd123</span>. Then press Sign in.</span>
+            </details>
+          )}
+        </form>
+      </div>
+    </div>
+  );
+}
+
+export function ResetPassword() {
+  const [params] = useSearchParams();
+  const token = params.get('token') || '';
+  const [email, setEmail] = useState('');
+  const [pw, setPw] = useState({ a: '', b: '' });
+  const [done, setDone] = useState(false);
+  const { busy, error, run } = useAction();
+
+  const submit = (e) => {
+    e.preventDefault();
+    run(async () => {
+      if (token) await post('/auth/reset-password', { token, newPassword: pw.a });
+      else await post('/auth/forgot-password', { email });
+      setDone(true);
+    });
+  };
+
+  return (
+    <div className="auth">
+      <AuthSide mode="player" />
+      <div className="auth-main">
+        <div className="auth-top"><Link to="/login" className="small">← Back to sign in</Link></div>
+        <form className="auth-form" onSubmit={submit}>
+          <div className="stack" style={{ gap: 4 }}>
+            <h1>{token ? 'Set a new password' : 'Reset your password'}</h1>
+            <span className="muted">{token ? 'Choose a new password for your Armerd account.' : 'Enter your email address and we’ll send a reset link if an account exists.'}</span>
+          </div>
+          <ErrorBox error={error} />
+          {done ? (
+            <div className="stack" style={{ gap: 12 }}>
+              <div className="banner info" role="status">
+                {token ? 'Your password has been updated. All older sessions were signed out.' : 'If an account matches that email, a password reset link was sent.'}
+              </div>
+              <Link to="/login" className="btn primary">Go to sign in</Link>
             </div>
-            <span className="small muted">Fills in the email and password <span className="mono">armerd123</span>. Then press Sign in.</span>
-          </details>
+          ) : token ? (
+            <>
+              <PasswordField label="New password" hint="At least 8 characters" minLength={8} autoComplete="new-password" value={pw.a} onChange={(e) => setPw({ ...pw, a: e.target.value })} />
+              <PasswordField label="Repeat new password" minLength={8} autoComplete="new-password" value={pw.b} onChange={(e) => setPw({ ...pw, b: e.target.value })} />
+              {pw.b && pw.a !== pw.b && <span className="small" style={{ color: 'var(--warn-ink)' }}>Passwords do not match.</span>}
+              <button className="btn primary big" disabled={busy || pw.a.length < 8 || pw.a !== pw.b}>{busy ? 'Saving…' : 'Update password'}</button>
+            </>
+          ) : (
+            <>
+              <Field label="Email"><input type="email" required autoFocus autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+              <button className="btn primary big" disabled={busy || !email}>{busy ? 'Sending…' : 'Send reset link'}</button>
+            </>
+          )}
         </form>
       </div>
     </div>

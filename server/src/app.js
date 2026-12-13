@@ -32,14 +32,24 @@ import rider from './routes/rider.js';
 const app = express();
 if (config.trustProxy) app.set('trust proxy', config.trustProxy);
 app.disable('x-powered-by');
-app.use(pinoHttp({ logger, autoLogging: { ignore: (req) => req.url === '/api/health' || req.url.startsWith('/uploads') }, customLogLevel: (_req, res, err) => (err || res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : 'info') }));
+app.use(pinoHttp({
+  logger,
+  autoLogging: { ignore: (req) => req.url === '/api/health' || req.url.startsWith('/uploads') },
+  serializers: {
+    req: (req) => ({ method: req.method, url: req.url }),
+    res: (res) => ({ statusCode: res.statusCode })
+  },
+  customLogLevel: (_req, res, err) => (err || res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : !config.prod && res.statusCode === 304 ? 'debug' : 'info'),
+  customSuccessMessage: (req, res, responseTime) => `${req.method} ${req.url} -> ${res.statusCode} (${responseTime}ms)`,
+  customErrorMessage: (req, res, err) => `${req.method} ${req.url} -> ${res.statusCode} (${err.message})`
+}));
 app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 // The web app is served from this same server, so browsers need no CORS. Other origins must be listed.
 app.use(cors({ origin: config.prod ? (config.corsOrigins.length ? config.corsOrigins : false) : true }));
 app.use(express.json({ limit: '5mb' }));
 const limited = (max, windowMs, message) => rateLimit({ windowMs, limit: max, standardHeaders: true, legacyHeaders: false, message: { error: message } });
 app.use('/api', limited(config.apiRateMax, 60000, 'Too many requests. Slow down and try again in a minute.'));
-app.use(['/api/auth/login', '/api/auth/register', '/api/rider/apply'], limited(config.authRateMax, 15 * 60000, 'Too many attempts. Try again in a few minutes.'));
+app.use(['/api/auth/login', '/api/auth/register', '/api/auth/forgot-password', '/api/auth/reset-password', '/api/rider/apply', '/api/store/waitlist'], limited(config.authRateMax, 15 * 60000, 'Too many attempts. Try again in a few minutes.'));
 app.use(loadUser);
 
 // Product photos clubs upload (JPEG/PNG/WebP, checked by content when uploaded)
@@ -56,13 +66,15 @@ app.use('/api/clubs/:clubId', clubAccess, clubScoped, inventory, orders, stringi
 // Public facts the web app needs before anything else, and the waiting list. Open even while the marketplace is closed.
 app.get('/api/store/config', async (_req, res) => {
   const [m, clubModules] = await Promise.all([getMarketplace(), getClubModules()]);
-  res.json({ marketplaceOpen: m.open, cardPayments: config.payments !== 'off', clubModules });
+  res.json({ marketplaceOpen: m.open, cardPayments: config.payments !== 'off', demoMode: !config.prod || config.demoMode, clubModules });
 });
 app.post('/api/store/waitlist', async (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) return res.status(400).json({ error: 'Enter a valid email address.' });
   const city = String(req.body?.city || '').trim().slice(0, 60) || null;
-  await prisma.waitlist.upsert({ where: { email }, update: { ...(city && { city }) }, create: { email, city } });
+  const existing = await prisma.waitlist.findUnique({ where: { email } });
+  if (!existing) await prisma.waitlist.create({ data: { email, city } });
+  else if (!existing.city && city) await prisma.waitlist.update({ where: { email }, data: { city } });
   res.status(201).json({ ok: true });
 });
 app.use('/api/cron', cron);

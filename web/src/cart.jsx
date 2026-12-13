@@ -14,13 +14,20 @@ export function CartProvider({ children }) {
     } catch { return { lines: [] }; }
   });
   useEffect(() => { localStorage.setItem(KEY, JSON.stringify(cart)); }, [cart]);
+  useEffect(() => {
+    const clearOnLogout = () => setCart({ lines: [] });
+    window.addEventListener('armerd:logout', clearOnLogout);
+    return () => window.removeEventListener('armerd:logout', clearOnLogout);
+  }, []);
 
   const add = (clubSlug, clubName, line) => setCart((c) => {
     const key = clubSlug + '|' + line.variantId + '|' + JSON.stringify(line.stringing || null);
     const found = c.lines.find((l) => l.key === key);
+    const { maxStock, ...cleanLine } = line;
+    const cap = maxStock != null ? Math.min(20, maxStock) : 20;
     const lines = found
-      ? c.lines.map((l) => (l.key === key ? { ...l, qty: l.qty + line.qty } : l))
-      : [...c.lines, { ...line, clubSlug, clubName, key }];
+      ? c.lines.map((l) => (l.key === key ? { ...l, qty: Math.min(cap, l.qty + line.qty) } : l))
+      : [...c.lines, { ...cleanLine, qty: Math.min(cap, cleanLine.qty), clubSlug, clubName, key }];
     return { lines };
   });
   const setQty = (key, qty) => setCart((c) => ({ lines: c.lines.map((l) => (l.key === key ? { ...l, qty } : l)).filter((l) => l.qty > 0) }));

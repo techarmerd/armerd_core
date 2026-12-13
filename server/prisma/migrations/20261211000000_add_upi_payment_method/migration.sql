@@ -1,0 +1,1 @@
+ALTER TYPE "club"."PaymentMethod" ADD VALUE IF NOT EXISTS 'UPI';

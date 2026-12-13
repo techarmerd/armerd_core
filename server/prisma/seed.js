@@ -5,6 +5,7 @@ import { prisma } from '../src/lib/db.js';
 import { createOrder } from '../src/lib/checkout.js';
 import { advanceOrder } from '../src/lib/orders.js';
 import { move } from '../src/lib/stock.js';
+import { convertClubToInr } from '../src/lib/currency.js';
 import { LEVELS, EXTRA_PRODUCTS, NEW_TEMPLATES } from './catalog.js';
 import { ALL_TEMPLATES } from './templates.js';
 import { seedMasters } from './seed-masters.js';
@@ -14,7 +15,19 @@ import { seedDelivery } from './seed-delivery.js';
 
 const PASSWORD = 'armerd123';
 
+function dateInTimezone(timeZone, daysAgo = 0) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(new Date()).map(({ type, value }) => [type, value]));
+  const date = new Date(Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day) - daysAgo));
+  return date.toISOString().slice(0, 10);
+}
+
 async function main() {
+  if (!process.argv.includes('--allow-demo-data')) {
+    throw new Error('Demo seed refused. Pass --allow-demo-data only for an isolated demo database; never use demo accounts on a production database.');
+  }
+
   const existing = await prisma.user.findUnique({ where: { email: 'admin@armerd.com' } });
   if (existing) {
     console.log('Seed data already present. Run `npm run db:reset` to start over.');
@@ -42,15 +55,17 @@ async function main() {
 
   // ---------- Riverside (live) ----------
   const club = await prisma.club.create({
-    data: { slug: 'riverside', name: 'Riverside Racquet Club', city: 'Everett, WA', country: 'US', postcode: '98201', lat: 47.9790, lng: -122.2021, sports: ['Tennis', 'Badminton', 'Padel', 'Pickleball'], status: 'LIVE', stripeAccountId: 'acct_mock_riverside' }
+    data: { slug: 'riverside', name: 'Riverside Racquet Club', city: 'Everett, WA', country: 'US', currency: 'USD', postcode: '98201', lat: 47.9790, lng: -122.2021, sports: ['Tennis', 'Badminton', 'Padel', 'Pickleball'], status: 'LIVE', stripeAccountId: 'acct_mock_riverside' }
   });
   const shop = await prisma.location.create({ data: { clubId: club.id, name: 'Pro shop', isDefault: true } });
   const desk = await prisma.location.create({ data: { clubId: club.id, name: 'Court desk' } });
-  await prisma.clubStaff.createMany({ data: [
-    { clubId: club.id, userId: owner.id, role: 'OWNER' },
-    { clubId: club.id, userId: manager.id, role: 'STAFF' },
-    { clubId: club.id, userId: stringer.id, role: 'STAFF' }
-  ] });
+  await prisma.clubStaff.createMany({
+    data: [
+      { clubId: club.id, userId: owner.id, role: 'OWNER' },
+      { clubId: club.id, userId: manager.id, role: 'STAFF' },
+      { clubId: club.id, userId: stringer.id, role: 'STAFF' }
+    ]
+  });
 
   const V = {};
   async function product(p, variants) {
@@ -130,12 +145,14 @@ async function main() {
   // ---------- Members ----------
   const mAnika = await prisma.membership.create({ data: { clubId: club.id, userId: anika.id, memberNo: 'M-1042', name: 'Anika Sharma', email: 'anika@player.test', limitCents: 50000 } });
   const mMei = await prisma.membership.create({ data: { clubId: club.id, userId: mei.id, memberNo: 'M-0877', name: 'Mei Chen', email: 'mei@player.test', limitCents: 50000 } });
-  await prisma.membership.createMany({ data: [
-    { clubId: club.id, memberNo: 'M-1120', name: 'Priya Rao' },
-    { clubId: club.id, memberNo: 'M-0931', name: 'Sun-Hee Kim', limitCents: 50000 },
-    { clubId: club.id, memberNo: 'M-1003', name: 'Kwame Osei' },
-    { clubId: club.id, memberNo: 'M-0450', name: 'Tom Walsh' }
-  ] });
+  await prisma.membership.createMany({
+    data: [
+      { clubId: club.id, memberNo: 'M-1120', name: 'Priya Rao' },
+      { clubId: club.id, memberNo: 'M-0931', name: 'Sun-Hee Kim', limitCents: 50000 },
+      { clubId: club.id, memberNo: 'M-1003', name: 'Kwame Osei' },
+      { clubId: club.id, memberNo: 'M-0450', name: 'Tom Walsh' }
+    ]
+  });
   const mJordan = await prisma.membership.create({ data: { clubId: club.id, userId: jordan.id, name: 'Jordan Ortiz', email: 'jordan@player.test', isMember: false, limitCents: 0 } });
 
   // ---------- Orders ----------
@@ -145,12 +162,15 @@ async function main() {
 
   // POS sales today
   await order({ channel: 'POS', fulfilment: 'IN_STORE', paymentMethod: 'CARD', lines: [{ variantId: V['WL-OG-3'].id, qty: 2 }, { variantId: V['PN-CHAMP-3'].id, qty: 3 }], ...staffActor });
-  await order({ channel: 'POS', fulfilment: 'IN_STORE', paymentMethod: 'ACCOUNT', membership: mAnika, customer: anika, lines: [{ variantId: V['YX-AS30-77'].id, qty: 1 }, { variantId: V['SVC-STRING'].id, qty: 1 }], ...staffActor });
+  await order({ channel: 'POS', fulfilment: 'IN_STORE', paymentMethod: 'UPI', membership: mAnika, customer: anika, lines: [{ variantId: V['YX-AS30-77'].id, qty: 1 }, { variantId: V['SVC-STRING'].id, qty: 1 }], ...staffActor });
   await order({ channel: 'POS', fulfilment: 'IN_STORE', paymentMethod: 'CASH', lines: [{ variantId: V['FR-X40-3'].id, qty: 2 }], ...staffActor });
 
   // Online: strung racquet for pickup, charged to account (Mei) -> picking
   const o1 = await order({ channel: 'ONLINE', fulfilment: 'PICKUP', paymentMethod: 'ACCOUNT', membership: mMei, customer: mei, lines: [{ variantId: V['YX-AX88D-4U-G5'].id, qty: 1, stringing: { stringName: 'Yonex BG80', tension: '26 lbs', stringVariantId: V['YX-BG80-R'].id, metres: 10 } }, { variantId: V['YX-AS30-77'].id, qty: 1 }], actorName: 'Mei Chen' });
   await advanceOrder(o1.id, staffActor);
+  const meiBalance = (await prisma.membership.findUnique({ where: { id: mMei.id }, select: { balanceCents: true } })).balanceCents;
+  const meiStatement = await prisma.statement.create({ data: { clubId: club.id, membershipId: mMei.id, totalCents: meiBalance } });
+  await prisma.accountEntry.updateMany({ where: { membershipId: mMei.id, statementId: null }, data: { statementId: meiStatement.id } });
 
   // Online: ship, card (Jordan) -> new, 3 days old (late)
   const o2 = await order({ channel: 'ONLINE', fulfilment: 'SHIP', paymentMethod: 'CARD', membership: mJordan, customer: jordan, shipAddress: { line1: '[ADDRESS]', city: 'Seattle', postcode: '98101' }, lines: [{ variantId: V['WL-EVO-7'].id, qty: 1 }], actorName: 'Jordan Ortiz' });
@@ -170,22 +190,26 @@ async function main() {
   await prisma.orderEvent.create({ data: { orderId: o4.id, message: 'Return requested · Wrong item or size', actorKind: 'PLAYER', actorName: 'Anika Sharma' } });
 
   // Walk-in string jobs
-  await prisma.stringJob.createMany({ data: [
-    { clubId: club.id, customerName: 'Rohan Patel', racquet: 'Babolat Pure Aero 98', stringName: 'RPM Blast 1.25', stringVariantId: V['BB-RPM-R'].id, metres: 12, tension: '52/50 lbs', dueAt: new Date(Date.now() + 5 * 3600e3) },
-    { clubId: club.id, customerName: 'Kwame Osei', racquet: 'Wilson Blade 98', stringName: 'Own string', tension: '55 lbs', dueAt: new Date(Date.now() + 30 * 3600e3) },
-    { clubId: club.id, customerName: 'Sun-Hee Kim', racquet: 'Li-Ning Axforce 80', stringName: 'Yonex BG80', stringVariantId: V['YX-BG80-R'].id, metres: 10, tension: '27 lbs', status: 'IN_PROGRESS', dueAt: new Date(Date.now() + 3 * 3600e3) }
-  ] });
+  await prisma.stringJob.createMany({
+    data: [
+      { clubId: club.id, customerName: 'Rohan Patel', racquet: 'Babolat Pure Aero 98', stringName: 'RPM Blast 1.25', stringVariantId: V['BB-RPM-R'].id, metres: 12, tension: '52/50 lbs', dueAt: new Date(Date.now() + 5 * 3600e3) },
+      { clubId: club.id, customerName: 'Kwame Osei', racquet: 'Wilson Blade 98', stringName: 'Own string', tension: '55 lbs', dueAt: new Date(Date.now() + 30 * 3600e3) },
+      { clubId: club.id, customerName: 'Sun-Hee Kim', racquet: 'Li-Ning Axforce 80', stringName: 'Yonex BG80', stringVariantId: V['YX-BG80-R'].id, metres: 10, tension: '27 lbs', status: 'IN_PROGRESS', dueAt: new Date(Date.now() + 3 * 3600e3) }
+    ]
+  });
 
   // A damaged-stock entry
   await move(prisma, { clubId: club.id, variantId: V['PN-CHAMP-3'].id, locationId: shop.id, qty: -2, reason: 'DAMAGE', note: 'Punctured cans' });
   await prisma.damageLog.create({ data: { clubId: club.id, variantId: V['PN-CHAMP-3'].id, qty: 2, cause: 'Punctured in storage', outcome: 'WRITE_OFF', costCents: 840 } });
+  await convertClubToInr(club.id, prisma);
 
   // ---------- Other clubs ----------
-  const east = await prisma.club.create({ data: { slug: 'eastgate', name: 'Eastgate Shuttle Club', city: 'Bellevue, WA', country: 'US', postcode: '98004', lat: 47.6101, lng: -122.2015, sports: ['Badminton'], status: 'REVIEW', stripeAccountId: 'acct_mock_eastgate' } });
+  const east = await prisma.club.create({ data: { slug: 'eastgate', name: 'Eastgate Shuttle Club', city: 'Bellevue, WA', country: 'US', currency: 'USD', postcode: '98004', lat: 47.6101, lng: -122.2015, sports: ['Badminton'], status: 'REVIEW', stripeAccountId: 'acct_mock_eastgate' } });
   await prisma.location.create({ data: { clubId: east.id, name: 'Pro shop', isDefault: true } });
   await prisma.clubStaff.create({ data: { clubId: east.id, userId: eastOwner.id, role: 'OWNER' } });
   await prisma.product.create({ data: { clubId: east.id, name: 'Stringing service', sport: 'Service', category: 'Service', sellOnline: false, variants: { create: [{ clubId: east.id, sku: 'SVC-STRING', priceCents: 2500, isService: true }] } } });
   await prisma.product.create({ data: { clubId: east.id, name: 'Mavis 350 nylon shuttles', brand: 'Yonex', sport: 'Badminton', category: 'Balls & shuttles', variants: { create: [{ clubId: east.id, sku: 'YX-M350-M', options: { pack: 'Tube of 6 · medium' }, priceCents: 1900 }] } } });
+  await convertClubToInr(east.id, prisma);
 
   const summit = await prisma.club.create({ data: { slug: 'summit', name: 'Summit Pickleball', city: 'Tacoma, WA', country: 'US', postcode: '98402', lat: 47.2529, lng: -122.4443, sports: ['Pickleball'], createdAt: new Date(Date.now() - 9 * 86400e3) } });
   await prisma.location.create({ data: { clubId: summit.id, name: 'Pro shop', isDefault: true } });
@@ -195,6 +219,16 @@ async function main() {
   console.log('International clubs:', await seedClubs(prisma));
   console.log('Platform data:', await seedPlatform(prisma));
   console.log('Delivery:', await seedDelivery(prisma));
+
+  // Give the club cash-up and billing screens a small history to demonstrate.
+  const seededClub = await prisma.club.findUnique({ where: { id: club.id }, select: { currency: true, timezone: true } });
+  const cash = (units) => units * 100;
+  await prisma.cashUp.createMany({
+    data: [
+      { clubId: club.id, day: dateInTimezone(seededClub.timezone, 2), floatCents: cash(100), expectedCashCents: cash(172), countedCashCents: cash(172), varianceCents: 0, cardCents: cash(284), closedById: owner.id },
+      { clubId: club.id, day: dateInTimezone(seededClub.timezone, 1), floatCents: cash(100), expectedCashCents: cash(165), countedCashCents: cash(164), varianceCents: -cash(1), cardCents: cash(316), note: 'Demo count was one currency unit short; discrepancy noted.', closedById: owner.id }
+    ]
+  });
 
   console.log(`
 Seeded. Every account uses the password "${PASSWORD}".

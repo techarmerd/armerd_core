@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useClub } from '../../components/Layouts.jsx';
 import { useClubApi } from '../../clubApi.js';
+import { useMarketplace } from '../../marketplace.jsx';
 import ProductPhotos from '../../components/ProductPhotos.jsx';
 import { useApi, Loading, ErrorBox, Field, useAction, useToast, Modal, Pill } from '../../components/ui.jsx';
 import { money, toCents, when, SPORTS, titleCase, currencySymbol } from '../../format.js';
@@ -12,6 +13,9 @@ export default function ProductForm() {
   const { productId } = useParams();
   const isNew = !productId;
   const { club, base } = useClub();
+  const { modules: mods = {} } = useMarketplace();
+  const locationsOn = !!mods.locations;
+  const hasMultiVenues = club.role === 'OWNER' && (club.locations?.length || 0) > 1;
   const capi = useClubApi();
   const nav = useNavigate();
   const { data: templates } = useApi('/clubs/templates');
@@ -19,7 +23,9 @@ export default function ProductForm() {
   const { data: existing, reload } = useApi(isNew ? null : `/clubs/${club.id}/products/${productId}`);
   const [form, setForm] = useState(null);
   const [stockModal, setStockModal] = useState(null); // { kind, variant }
-  const [stockForm, setStockForm] = useState({ qty: '', note: '', outcome: 'WRITE_OFF' });
+  const defLocId = club.locations?.find((l) => l.isDefault)?.id || club.locations?.[0]?.id || '';
+  const [openLocId, setOpenLocId] = useState(defLocId);
+  const [stockForm, setStockForm] = useState({ qty: '', note: '', outcome: 'WRITE_OFF', locationId: defLocId });
   const act = useAction();
   const [toast, showToast] = useToast();
 
@@ -77,9 +83,10 @@ export default function ProductForm() {
       variants: form.variants.map((v) => ({
         ...(v.id && { id: v.id }), sku: v.sku, barcode: v.barcode || null,
         options: Object.fromEntries(Object.entries(v.options || {}).filter(([, val]) => val)),
-        priceCents: toCents(v.price || 0), costCents: v.cost === '' ? null : toCents(v.cost), reorderPoint: Number(v.reorderPoint) || 0, unit: v.unit || 'each',
+      priceCents: toCents(v.price || 0), costCents: v.cost === '' ? null : toCents(v.cost), reorderPoint: Number(v.reorderPoint) || 0, unit: v.unit || 'each',
         ...(!v.id && { initialStock: Number(v.initialStock) || 0 })
-      }))
+      })),
+      ...(hasMultiVenues && (openLocId || defLocId) && { locationId: openLocId || defLocId })
     };
     if (isNew) {
       const p = await capi.post('/products', body);
@@ -100,10 +107,11 @@ export default function ProductForm() {
   const doStock = () => act.run(async () => {
     const { kind, variant } = stockModal;
     const qty = Number(stockForm.qty);
-    if (kind === 'receive') await capi.post('/stock/receive', { ref: stockForm.note || 'Delivery', lines: [{ variantId: variant.id, qty }] });
-    if (kind === 'count') await capi.post('/stock/adjust', { variantId: variant.id, counted: qty, note: stockForm.note || 'Stock count' });
-    if (kind === 'damage') await capi.post('/damages', { variantId: variant.id, qty, cause: stockForm.note, outcome: stockForm.outcome });
-    setStockModal(null); setStockForm({ qty: '', note: '', outcome: 'WRITE_OFF' });
+    const loc = stockForm.locationId || defLocId || undefined;
+    if (kind === 'receive') await capi.post('/stock/receive', { ...(loc && { locationId: loc }), ref: stockForm.note || 'Delivery', lines: [{ variantId: variant.id, qty }] });
+    if (kind === 'count') await capi.post('/stock/adjust', { ...(loc && { locationId: loc }), variantId: variant.id, counted: qty, note: stockForm.note || 'Stock count' });
+    if (kind === 'damage') await capi.post('/damages', { ...(loc && { locationId: loc }), variantId: variant.id, qty, cause: stockForm.note, outcome: stockForm.outcome });
+    setStockModal(null); setStockForm({ qty: '', note: '', outcome: 'WRITE_OFF', locationId: defLocId });
     showToast('Stock updated'); await reload();
   });
 
@@ -150,7 +158,19 @@ export default function ProductForm() {
           )}
           {!isNew && <ProductPhotos clubId={club.id} productId={productId} />}
           <section className="card">
-            <div className="card-head"><h2>Variants</h2><button className="btn small" onClick={() => set('variants', [...form.variants, blankVariant(optionNames)])}>Add variant</button></div>
+            <div className="card-head">
+              <h2>Variants</h2>
+              <div className="row" style={{ gap: 10 }}>
+                {isNew && hasMultiVenues && (
+                  <label className="row small" style={{ gap: 6 }}>Opening venue
+                    <select className="input" style={{ width: 'auto', minHeight: 34 }} value={openLocId || defLocId} onChange={(e) => setOpenLocId(e.target.value)}>
+                      {club.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                    </select>
+                  </label>
+                )}
+                <button className="btn small" onClick={() => set('variants', [...form.variants, blankVariant(optionNames)])}>Add variant</button>
+              </div>
+            </div>
             <div className="table-wrap">
               <table className="t">
                 <thead><tr>{optionNames.map((o) => <th key={o}>{titleCase(o)}</th>)}<th>SKU</th><th>Barcode</th><th>Price ({currencySymbol(club.currency)})</th>{club.role === 'OWNER' && <th>Cost ({currencySymbol(club.currency)})</th>}<th>Reorder at</th><th>Unit</th><th className="num">{isNew ? 'Opening stock' : 'In stock'}</th>{!isNew && <th />}</tr></thead>
@@ -164,12 +184,23 @@ export default function ProductForm() {
                       {club.role === 'OWNER' && <td><input className="input" style={{ width: 90 }} aria-label="Cost" inputMode="decimal" value={v.cost} onChange={(e) => setVar(i, 'cost', e.target.value)} /></td>}
                       <td><input className="input" style={{ width: 70 }} aria-label="Reorder point" type="number" min="0" value={v.reorderPoint} onChange={(e) => setVar(i, 'reorderPoint', e.target.value)} /></td>
                       <td><select className="input" aria-label="Unit" value={v.unit} onChange={(e) => setVar(i, 'unit', e.target.value)}><option value="each">each</option><option value="m">metres</option></select></td>
-                      <td className="num">{v.id ? <span className="mono">{v.stock}</span> : <input className="input" style={{ width: 80 }} aria-label="Opening stock" type="number" min="0" value={v.initialStock} onChange={(e) => setVar(i, 'initialStock', e.target.value)} />}</td>
+                      <td className="num">
+                        {v.id ? (
+                          <div className="stack" style={{ gap: 2, alignItems: 'flex-end' }}>
+                            <span className="mono">{v.stock}</span>
+                            {hasMultiVenues && (
+                              <span className="muted small" style={{ whiteSpace: 'nowrap' }}>
+                                {club.locations.map((l) => `${l.name}: ${v.stockByLocation?.[l.id] ?? 0}`).join(' · ')}
+                              </span>
+                            )}
+                          </div>
+                        ) : <input className="input" style={{ width: 80 }} aria-label="Opening stock" type="number" min="0" value={v.initialStock} onChange={(e) => setVar(i, 'initialStock', e.target.value)} />}
+                      </td>
                       {!isNew && <td>{v.id && !v.isService && (
                         <div className="row" style={{ gap: 4, flexWrap: 'nowrap' }}>
-                          <button className="btn small" onClick={() => setStockModal({ kind: 'receive', variant: v })}>Receive</button>
-                          <button className="btn small" onClick={() => setStockModal({ kind: 'count', variant: v })}>Count</button>
-                          <button className="btn small danger" onClick={() => setStockModal({ kind: 'damage', variant: v })}>Damaged</button>
+                          <button className="btn small" onClick={() => { setStockForm({ qty: '', note: '', outcome: 'WRITE_OFF', locationId: defLocId }); setStockModal({ kind: 'receive', variant: v }); }}>Receive</button>
+                          <button className="btn small" onClick={() => { setStockForm({ qty: '', note: '', outcome: 'WRITE_OFF', locationId: defLocId }); setStockModal({ kind: 'count', variant: v }); }}>Count</button>
+                          <button className="btn small danger" onClick={() => { setStockForm({ qty: '', note: '', outcome: 'WRITE_OFF', locationId: defLocId }); setStockModal({ kind: 'damage', variant: v }); }}>Damaged</button>
                         </div>
                       )}</td>}
                     </tr>
@@ -192,7 +223,7 @@ export default function ProductForm() {
               {existing.movements.length === 0 && <span className="muted small">No movements yet.</span>}
               {existing.movements.map((m) => (
                 <div key={m.id} className="kv small">
-                  <span className="stack" style={{ gap: 2 }}><span>{titleCase(m.reason)} {m.ref ? '· ' + m.ref : ''}</span><span className="muted">{m.variant.sku} · {m.location.name} · {when(m.createdAt)}</span></span>
+                  <span className="stack" style={{ gap: 2 }}><span>{titleCase(m.reason)} {m.ref ? '· ' + m.ref : ''}</span><span className="muted">{m.variant.sku}{(locationsOn || hasMultiVenues) && m.location?.name ? ' · ' + m.location.name : ''} · {when(m.createdAt)}</span></span>
                   <Pill tone={m.qty < 0 ? '' : 'blue'}>{m.qty > 0 ? '+' : ''}{m.qty}</Pill>
                 </div>
               ))}
@@ -201,8 +232,15 @@ export default function ProductForm() {
         </div>
       </div>
       <Modal open={!!stockModal} onClose={() => setStockModal(null)} title={stockModal ? { receive: 'Receive stock', count: 'Stock count', damage: 'Log damaged stock' }[stockModal.kind] : ''}>
-        {stockModal && <p className="muted">{stockModal.variant.sku} · currently {stockModal.variant.stock} at all locations</p>}
-        <Field label={stockModal?.kind === 'count' ? 'Counted on the shelf' : 'Quantity'}><input type="number" min="0" value={stockForm.qty} onChange={(e) => setStockForm({ ...stockForm, qty: e.target.value })} /></Field>
+        {stockModal && <p className="muted">{stockModal.variant.sku} · currently {stockModal.variant.stock} {(locationsOn || hasMultiVenues) ? 'across all venues' : 'in stock'}</p>}
+        {(locationsOn || hasMultiVenues) && club.locations?.length > 1 && stockModal && (
+          <Field label="Venue / location">
+            <select value={stockForm.locationId || defLocId} onChange={(e) => setStockForm({ ...stockForm, locationId: e.target.value })}>
+              {club.locations.map((l) => <option key={l.id} value={l.id}>{l.name} ({stockModal.variant.stockByLocation?.[l.id] ?? 0} here)</option>)}
+            </select>
+          </Field>
+        )}
+        <Field label={stockModal?.kind === 'count' ? ((locationsOn || hasMultiVenues) ? 'Counted at this venue' : 'Counted on the shelf') : 'Quantity'}><input type="number" min="0" value={stockForm.qty} onChange={(e) => setStockForm({ ...stockForm, qty: e.target.value })} /></Field>
         <Field label={stockModal?.kind === 'damage' ? 'What happened' : stockModal?.kind === 'receive' ? 'Delivery or PO reference' : 'Note'}><input value={stockForm.note} onChange={(e) => setStockForm({ ...stockForm, note: e.target.value })} /></Field>
         {stockModal?.kind === 'damage' && (
           <Field label="Outcome"><select value={stockForm.outcome} onChange={(e) => setStockForm({ ...stockForm, outcome: e.target.value })}><option value="WRITE_OFF">Write off</option><option value="VENDOR_CLAIM">Claim from vendor</option><option value="CARRIER_CLAIM">Claim from carrier</option></select></Field>

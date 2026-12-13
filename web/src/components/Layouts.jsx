@@ -3,10 +3,10 @@ import { useMarketplace } from '../marketplace.jsx';
 import { NavLink, Link, Outlet, useNavigate, useParams, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth, loginPathFor } from '../auth.jsx';
 import { useCart } from '../cart.jsx';
-import { useApi, Loading, ErrorBox } from './ui.jsx';
+import { useApi, Loading, ErrorBox, LockIcon } from './ui.jsx';
 import { Mark } from './Logo.jsx';
 import { useLocation2 } from '../location.jsx';
-import { setCurrency } from '../format.js';
+import { setCurrency, SPORTS } from '../format.js';
 import NotificationBell from './NotificationBell.jsx';
 import { ClubBell, useClubAlerts } from './ClubAlerts.jsx';
 
@@ -84,17 +84,24 @@ export function ClubLayout() {
   const links = [
     onboarding && owner && ['Setup', base + '/setup'],
     ['Overview', base, true],
-    mods.orders && [<>Orders &amp; fulfilment{alerts.newOrders > 0 && <span className="nav-badge" aria-label={`${alerts.newOrders} new`}>{alerts.newOrders}</span>}</>, base + '/orders'],
+    [
+      mods.orders
+        ? <>Orders &amp; fulfilment{alerts.newOrders > 0 && <span className="nav-badge" aria-label={`${alerts.newOrders} new`}>{alerts.newOrders}</span>}</>
+        : 'Orders & fulfilment',
+      base + '/orders',
+      false,
+      !mods.orders
+    ],
     ['Point of sale', base + '/pos'],
     ['Stringing', base + '/stringing'],
     ['Inventory', base + '/inventory'],
     owner && ['Purchasing', base + '/purchasing'],
     ['Returns & damages', base + '/returns'],
-    mods.members && ['Members & billing', base + '/members'],
+    ['Members & billing', base + '/members', false, !mods.members],
     ['Promotions', base + '/promotions'],
     ['Reports', base + '/reports'],
     ['Cash-up', base + '/cash-up'],
-    owner && mods.onlineStore && ['Online store', base + '/store'],
+    owner && ['Online store', base + '/store', false, !mods.onlineStore],
     owner && ['Payouts & commission', base + '/payouts'],
     owner && ['Team & settings', base + '/team']
   ].filter(Boolean);
@@ -112,11 +119,18 @@ export function ClubLayout() {
                 {clubs.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             ) : <strong>{club.name}</strong>}
+            {(() => {
+              const currentVenue = club.myVenue || clubs.find((c) => c.id === clubId)?.venue;
+              return currentVenue ? <span className="small" style={{ color: '#c9ccd3' }}>{currentVenue.name} · {currentVenue.city || currentVenue.location}</span> : null;
+            })()}
             <span className="small" style={{ color: '#9ea3ad' }}>{club.viaAdmin ? 'Viewing as Armerd admin' : (ROLE_LABEL[club.role] || club.role).toLowerCase()} · {club.status.toLowerCase()}</span>
           </div>
           <ClubBell clubId={clubId} alerts={alerts} />
           <nav className="nav" onClick={() => setMenu(false)}>
-            {links.map(([label, to, end]) => <NavLink key={to} to={to} end={!!end}>{label}</NavLink>)}
+            {links.map(([label, to, end, locked]) => (locked
+              ? <span key={to} className="nav-locked" aria-disabled="true" title="Locked by Armerd admin" onClick={(e) => e.stopPropagation()}><span>{label}</span><LockIcon size={14} /></span>
+              : <NavLink key={to} to={to} end={!!end}>{label}</NavLink>
+            ))}
           </nav>
           <SideFoot showStore={!!mods.onlineStore} />
         </aside>
@@ -172,14 +186,15 @@ export function AdminLayout() {
   );
 }
 
-const NAV_SPORTS = ['Badminton', 'Pickleball', 'Padel', 'Basketball', 'Table Tennis'];
+const NAV_SPORTS = SPORTS;
 
-const FOOT_SPORTS = ['Badminton', 'Pickleball', 'Padel', 'Basketball', 'Table Tennis'];
+const FOOT_SPORTS = SPORTS;
 const FOOT_CATS = ['Rackets', 'Shuttlecocks', 'Paddles', 'Pickleballs', 'Padel balls', 'Basketballs', 'Bats & Blades', 'Rubbers', 'Shoes', 'Grips', 'Bags'];
 const FOOT_BRANDS = ['Yonex', 'Li-Ning', 'Joola', 'Selkirk', 'Bullpadel', 'Nox', 'Nike', 'Spalding', 'Butterfly', 'Stiga'];
 
 export function StoreLayout() {
   const { user, logout } = useAuth();
+  const { modules: mods = {} } = useMarketplace();
   const { count } = useCart();
   const nav = useNavigate();
   const { label, openPicker } = useLocation2();
@@ -212,7 +227,7 @@ export function StoreLayout() {
         <nav className="catnav" aria-label="Shop by sport">
           <div className="catnav-inner">
             <NavLink to="/store" end>All</NavLink>
-            {NAV_SPORTS.map((s) => <Link key={s} to={'/store?sport=' + s}>{s}</Link>)}
+            {NAV_SPORTS.map((s) => <Link key={s} to={'/store?sport=' + encodeURIComponent(s)}>{s}</Link>)}
             <Link to="/clubs">Clubs</Link>
             {user ? (
               <>
@@ -238,7 +253,7 @@ export function StoreLayout() {
         <div className="store-foot-inner">
           <div className="stack foot-about" style={{ gap: 10 }}>
             <Link to="/store" className="brand"><Mark className="mark" />armerd</Link>
-            <span className="small">Your club’s pro shop, online. Real stock from real clubs across badminton, pickleball, padel, basketball and table tennis.</span>
+            <span className="small">Your club’s pro shop, online. Real stock from real clubs across 12 sports.</span>
             <Link to="/clubs" className="foot-cta">Find a club near you →</Link>
           </div>
           <div className="stack" style={{ gap: 7 }}><strong>Shop by sport</strong>{FOOT_SPORTS.map((s) => <Link key={s} to={'/store?sport=' + encodeURIComponent(s)}>{s}</Link>)}</div>
@@ -246,7 +261,7 @@ export function StoreLayout() {
           <div className="stack" style={{ gap: 7 }}><strong>Top brands</strong>{FOOT_BRANDS.map((b) => <Link key={b} to={'/store?brand=' + encodeURIComponent(b)}>{b}</Link>)}</div>
           <div className="stack" style={{ gap: 7 }}>
             <strong>Your account</strong>
-            <Link to="/me">Dashboard</Link><Link to="/me/orders">Track an order</Link><Link to="/me/orders">Start a return</Link><Link to="/me/account">Link your club membership</Link>
+            <Link to="/me">Dashboard</Link><Link to="/me/orders">Track an order</Link><Link to="/me/orders">Start a return</Link>{mods.members ? <Link to="/me/account">Link your club membership</Link> : <Link to="/me/account">My account</Link>}
             <strong style={{ marginTop: 10 }}>For clubs</strong>
             <Link to="/register?club=1">Open your online shop</Link><Link to="/login/club">Club sign in</Link><Link to="/login/admin">Armerd team sign in</Link>
             <strong style={{ marginTop: 10 }}>Deliver with Armerd</strong>
@@ -255,7 +270,7 @@ export function StoreLayout() {
         </div>
         <div className="foot-bottom">
           <span>© {new Date().getFullYear()} Armerd. Free pro-shop software for racquet and court clubs.</span>
-          <span>Orders ship from and are collected at clubs in your own country. Prices in INR (₹).</span>
+          <span>Orders ship from and are collected at clubs in your own country. Prices shown in each club’s currency.</span>
         </div>
       </footer>
     </div>

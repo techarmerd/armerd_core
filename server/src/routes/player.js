@@ -3,9 +3,9 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from '../lib/db.js';
 import { parse, notFound, badRequest, HttpError } from '../lib/http.js';
-import { requireAuth } from '../lib/auth.js';
+import { requireAuth, signToken } from '../lib/auth.js';
 import { stockFor } from '../lib/stock.js';
-import { disabledCountries } from '../lib/markets.js';
+import { getDisabledMarkets, isClubMarketEnabled } from '../lib/markets.js';
 import { cancelOrder, cancelability, orderInclude, playerInclude, presentOrder, playerOrder } from '../lib/orders.js';
 import { DEFAULT_PREFS, prefsOf } from '../lib/notifyUser.js';
 
@@ -69,10 +69,10 @@ r.post('/orders/:id/cancel', async (req, res) => {
 
 // Turns order lines into cart lines at today's price, for whatever is still sold and in stock.
 async function cartLinesFrom(orders, { limit = 50 } = {}) {
-  const off = await disabledCountries();
+  const off = await getDisabledMarkets();
   const wanted = [];
   for (const o of orders) {
-    if (o.club.status !== 'LIVE' || off.has(o.club.country)) continue;
+    if (o.club.status !== 'LIVE' || !isClubMarketEnabled(o.club, off)) continue;
     for (const l of o.lines) if (l.variant && !l.variant.isService && !l.stringJobId) wanted.push({ o, l });
   }
   const stockByClub = {};
@@ -122,6 +122,7 @@ const profileSchema = z.object({
 r.patch('/profile', async (req, res) => {
   const b = parse(profileSchema, req.body);
   const u = await prisma.user.update({ where: { id: req.user.id }, data: { ...(b.name && { name: b.name }), ...('phone' in b && { phone: b.phone || null }) } });
+  if (b.name) await prisma.membership.updateMany({ where: { userId: req.user.id }, data: { name: b.name } });
   res.json({ id: u.id, name: u.name, email: u.email, phone: u.phone });
 });
 
@@ -129,16 +130,17 @@ r.post('/email', async (req, res) => {
   const b = parse(z.object({ email: z.string().trim().toLowerCase().email('Enter a valid email'), password: z.string() }), req.body);
   if (!(await bcrypt.compare(b.password, req.user.passwordHash))) throw new HttpError(403, 'Your password is incorrect');
   if (await prisma.user.findFirst({ where: { email: b.email, id: { not: req.user.id } } })) throw new HttpError(409, 'Another account already uses that email');
-  await prisma.user.update({ where: { id: req.user.id }, data: { email: b.email } });
-  res.json({ ok: true, email: b.email });
+  const u = await prisma.user.update({ where: { id: req.user.id }, data: { email: b.email, tokenVersion: { increment: 1 } } });
+  await prisma.membership.updateMany({ where: { userId: req.user.id }, data: { email: b.email } });
+  res.json({ ok: true, email: b.email, token: signToken(u) });
 });
 
 r.post('/password', async (req, res) => {
   const b = parse(z.object({ currentPassword: z.string(), newPassword: z.string().min(8, 'Use at least 8 characters') }), req.body);
   if (!(await bcrypt.compare(b.currentPassword, req.user.passwordHash))) throw new HttpError(403, 'Your current password is incorrect');
   if (b.currentPassword === b.newPassword) throw badRequest('Choose a password you haven’t used here');
-  await prisma.user.update({ where: { id: req.user.id }, data: { passwordHash: await bcrypt.hash(b.newPassword, 10) } });
-  res.json({ ok: true });
+  const u = await prisma.user.update({ where: { id: req.user.id }, data: { passwordHash: await bcrypt.hash(b.newPassword, 10), tokenVersion: { increment: 1 } } });
+  res.json({ ok: true, token: signToken(u) });
 });
 
 // ================= Saved addresses =================

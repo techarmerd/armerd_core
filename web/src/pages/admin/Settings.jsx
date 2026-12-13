@@ -8,7 +8,8 @@ import CommissionSlabs from './CommissionSlabs.jsx';
 const MODULE_META = [
   ['orders', 'Orders & fulfilment', 'Manage online/pickup order stages, cancellations and counter refunds.'],
   ['members', 'Members & billing', 'Club member accounts, credit limits, payments, statements and POS account charging.'],
-  ['onlineStore', 'Online store', 'Club online-shop settings, delivery cut-off, radius and closed days.']
+  ['onlineStore', 'Online store', 'Club online-shop settings, delivery cut-off, radius and closed days.'],
+  ['locations', 'Multi-location stock', 'Split stock across multiple storage locations with per-location tracking and POS location selector.']
 ];
 
 function ClubModules() {

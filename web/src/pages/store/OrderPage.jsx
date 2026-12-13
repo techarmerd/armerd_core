@@ -145,8 +145,10 @@ export default function OrderPage() {
           <section className="card pad stack">
             <h2>Items</h2>
             {o.lines.map((l) => <div key={l.id} className="kv"><span>{l.qty} × {l.name}</span><span>{money(l.qty * l.unitCents)}</span></div>)}
+            {o.discountCents > 0 && <div className="kv" style={{ color: 'var(--lime-ink)' }}><span>Discount{o.discountLabel ? ` (${o.discountLabel})` : ''}</span><span>−{money(o.discountCents)}</span></div>}
             {o.shipCents > 0 && <div className="kv"><span>Shipping</span><span>{money(o.shipCents)}</span></div>}
             <div className="kv"><span>Tax</span><span>{money(o.taxCents)}</span></div>
+            {o.storeCreditCents > 0 && <div className="kv" style={{ color: 'var(--lime-ink)' }}><span>Store credit applied</span><span>−{money(o.storeCreditCents)}</span></div>}
             <div className="kv"><strong>Total</strong><strong>{money(o.totalCents)}</strong></div>
             <span className="small muted">{titleCase(o.paymentMethod)} · {titleCase(o.paymentStatus)}{o.refundedCents ? ` · ${money(o.refundedCents)} refunded` : ''}</span>
           </section>

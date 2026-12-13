@@ -3,7 +3,9 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { assetUrl } from '../../api.js';
 import { useClub } from '../../components/Layouts.jsx';
 import { useClubApi } from '../../clubApi.js';
+import { useMarketplace } from '../../marketplace.jsx';
 import { useApi, Loading, ErrorBox, Pill, Empty, Modal, Field, useAction, useToast } from '../../components/ui.jsx';
+import VenueAvailability from '../../components/VenueAvailability.jsx';
 import { money, SPORTS } from '../../format.js';
 
 export default function Inventory() {
@@ -12,21 +14,41 @@ export default function Inventory() {
   const [params] = useSearchParams();
   const [sport, setSport] = useState('');
   const [category, setCategory] = useState('');
+  const [locationId, setLocationId] = useState('');
   const [q, setQ] = useState('');
   const [low, setLow] = useState(params.get('low') === '1');
-  const qs = new URLSearchParams({ ...(sport && { sport }), ...(category && { category }), ...(q && { q }), ...(low && { low: '1' }) }).toString();
+  const isOwner = club.role === 'OWNER';
+  const locs = club.locations || [];
+  const hasMultiVenues = isOwner && locs.length > 1;
+  const qs = new URLSearchParams({
+    ...(sport && { sport }),
+    ...(category && { category }),
+    ...(hasMultiVenues && locationId && { locationId }),
+    ...(q && { q }),
+    ...(low && { low: '1' })
+  }).toString();
   const { data, error } = useApi(`/clubs/${club.id}/products?${qs}`);
   const { data: clubCats, reload: reloadCats } = useApi(`/clubs/${club.id}/categories${sport ? '?sport=' + encodeURIComponent(sport) : ''}`);
   const [catModal, setCatModal] = useState(false);
+  const [openAvail, setOpenAvail] = useState(null);
   const [toast, showToast] = useToast();
-  const locs = club.locations;
+  const { modules: mods = {} } = useMarketplace();
+  const showVenueCols = isOwner && hasMultiVenues && !locationId;
+  const selectedLoc = hasMultiVenues && locationId ? locs.find((l) => l.id === locationId) : null;
   const catNames = [...new Set((clubCats || []).map((c) => c.name))];
 
   return (
     <>
       <div className="page-head">
-        <div><div className="sub">Stock is the sum of every movement: deliveries, sales, returns, counts and damage</div><h1>Inventory</h1></div>
-        <div className="row"><button className="btn" onClick={() => setCatModal(true)}>Categories</button>{club.role === 'OWNER' && <><Link className="btn" to={base + '/inventory/import'}>Import CSV</Link><Link className="btn" to={base + '/purchasing?new=1'}>Reorder from a vendor</Link></>}<Link className="btn" to={base + '/inventory/new'}>Add product</Link><Link className="btn primary" to={base + '/inventory/catalog'}>Add from catalogue</Link></div>
+        <div>
+          <div className="sub">
+            {!isOwner && club.myVenue
+              ? `Showing inventory only for ${club.myVenue.name} (${club.myVenue.location})`
+              : 'Stock is the sum of every movement: deliveries, sales, returns, counts and damage'}
+          </div>
+          <h1>Inventory</h1>
+        </div>
+        <div className="row"><button className="btn" onClick={() => setCatModal(true)}>Categories</button>{isOwner && <><Link className="btn" to={base + '/inventory/import'}>Import CSV</Link><Link className="btn" to={base + '/purchasing?new=1'}>Reorder from a vendor</Link></>}<Link className="btn" to={base + '/inventory/new'}>Add product</Link><Link className="btn primary" to={base + '/inventory/catalog'}>Add from catalogue</Link></div>
       </div>
       <div className="spread">
         <div className="chips">
@@ -35,6 +57,12 @@ export default function Inventory() {
           ))}
         </div>
         <div className="row">
+          {hasMultiVenues && (
+            <select aria-label="Venue" value={locationId} onChange={(e) => setLocationId(e.target.value)}>
+              <option value="">All venues</option>
+              {locs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+            </select>
+          )}
           <select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)}>
             <option value="">All subcategories</option>
             {catNames.map((c) => <option key={c} value={c}>{c}</option>)}
@@ -46,10 +74,23 @@ export default function Inventory() {
       <ErrorBox error={error} />
       {!data ? <Loading /> : (
         <div className="card table-wrap">
-          {data.length === 0 && <Empty>No products match. <Link to={base + '/inventory/catalog'}>Add items from the Armerd catalogue</Link> {club.role === 'OWNER' && <>or <Link to={base + '/inventory/import'}>import your stock sheet</Link> </>}to get started.</Empty>}
+          {data.length === 0 && <Empty>No products match. <Link to={base + '/inventory/catalog'}>Add items from the Armerd catalogue</Link> {isOwner && <>or <Link to={base + '/inventory/import'}>import your stock sheet</Link> </>}to get started.</Empty>}
           {data.length > 0 && (
             <table className="t">
-              <thead><tr><th>Product</th><th>Category</th><th className="num">Variants</th>{locs.map((l) => <th key={l.id} className="num">{l.name}</th>)}<th className="num">In open orders</th><th className="num">Price</th><th>Channels</th><th>Status</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>Product</th>
+                  <th>Category</th>
+                  <th className="num">Variants</th>
+                  {showVenueCols
+                    ? <>{locs.map((l) => <th key={l.id} className="num">{l.name}</th>)}<th className="num">Total stock</th></>
+                    : <th className="num">{selectedLoc ? selectedLoc.name : 'In stock'}</th>}
+                  <th className="num">In open orders</th>
+                  <th className="num">Price</th>
+                  <th>Channels</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
               <tbody>
                 {data.map((p) => {
                   const prices = p.variants.map((v) => v.priceCents);
@@ -60,11 +101,45 @@ export default function Inventory() {
                       <td><span className="row" style={{ gap: 10, flexWrap: 'nowrap' }}>{p.images?.[0] && <img className="inv-thumb" src={assetUrl(p.images[0].url)} alt="" loading="lazy" />}<Link to={base + '/inventory/' + p.id} style={{ color: 'var(--ink)', textDecoration: 'none', fontWeight: 500 }}>{p.brand ? p.brand + ' ' : ''}{p.name}</Link></span><div className="mono small muted">{p.variants[0]?.sku}{p.variants.length > 1 ? ' +' + (p.variants.length - 1) : ''}</div></td>
                       <td className="muted">{p.sport} · {p.category}</td>
                       <td className="num">{p.variants.length}</td>
-                      {locs.map((l) => <td key={l.id} className="num mono">{p.variants.reduce((s, v) => s + (v.stockByLocation[l.id] || 0), 0)}{unit}</td>)}
+                      {showVenueCols ? (
+                        <>
+                          {locs.map((l) => <td key={l.id} className="num mono">{p.variants.reduce((s, v) => s + (v.stockByLocation?.[l.id] || 0), 0)}{unit}</td>)}
+                          <td className="num mono"><strong>{p.totalStock}{unit}</strong></td>
+                        </>
+                      ) : (
+                        <td className="num mono">{p.totalStock}{unit}</td>
+                      )}
                       <td className="num mono">{p.openOnline}</td>
                       <td className="num">{unit ? '—' : lo === hi ? money(lo) : `${money(lo)}–${money(hi)}`}</td>
                       <td>{p.sellPos !== false && p.sellOnline ? <Pill tone="blue">POS · Online</Pill> : p.sellPos !== false ? <Pill>POS only</Pill> : p.sellOnline ? <Pill tone="blue">Online only</Pill> : <Pill>Hidden</Pill>}</td>
-                      <td>{p.status === 'OUT' ? <Pill tone="dark">Out of stock</Pill> : p.status === 'LOW' ? <Pill tone="warn">Low</Pill> : <Pill>In stock</Pill>}</td>
+                      <td>
+                        <div className="stack" style={{ gap: 4, alignItems: 'flex-start' }} onClick={(e) => { if (openAvail === p.id) e.stopPropagation(); }}>
+                          {p.status === 'OUT' ? <Pill tone="dark">Out of stock</Pill> : p.status === 'LOW' ? <Pill tone="warn">Low</Pill> : <Pill>In stock</Pill>}
+                          {p.status === 'OUT' && !showVenueCols && (
+                            <>
+                              <button
+                                type="button"
+                                className="linkbtn small"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setOpenAvail((id) => (id === p.id ? null : p.id));
+                                }}
+                              >
+                                Check availability
+                              </button>
+                              {openAvail === p.id && (
+                                <VenueAvailability
+                                  clubId={club.id}
+                                  productId={p.id}
+                                  excludeLocationId={isOwner ? (locationId || undefined) : undefined}
+                                  compact
+                                  onClose={() => setOpenAvail(null)}
+                                />
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </td>
                     </tr>
                   );
                 })}

@@ -39,7 +39,12 @@ export function AuthProvider({ children }) {
     await refresh();
     return r.user;
   };
-  const logout = () => { setToken(null); setState({ loading: false, user: null, clubs: [], memberships: [] }); };
+  const logout = () => {
+    setToken(null);
+    try { localStorage.removeItem('armerd_cart'); } catch { /* ignore */ }
+    window.dispatchEvent(new Event('armerd:logout'));
+    setState({ loading: false, user: null, clubs: [], memberships: [] });
+  };
 
   return <AuthCtx.Provider value={{ ...state, refresh, login, loginMfa, register, logout }}>{children}</AuthCtx.Provider>;
 }

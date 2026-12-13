@@ -12,7 +12,7 @@ export const vendor = Router();
 
 const include = {
   vendor: true,
-  club: { select: { name: true, city: true } },
+  club: { select: { name: true, city: true, currency: true } },
   lines: true,
   events: { orderBy: { createdAt: 'asc' } }
 };

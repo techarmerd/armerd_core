@@ -1,20 +1,21 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/db.js';
-import { parse, notFound, badRequest, HttpError } from '../lib/http.js';
+import { parse, notFound, badRequest, forbidden, HttpError } from '../lib/http.js';
 import { requireAuth } from '../lib/auth.js';
 import { stockFor, defaultLocationId, bestLocationId, withStock } from '../lib/stock.js';
 import { milesBetween, geocodePostcode, reach, pickupRadiusMi, fmtDist, unitFor } from '../lib/geo.js';
 import { createOrder, STRING_SKU } from '../lib/checkout.js';
 import { orderInclude, presentOrder, event } from '../lib/orders.js';
 import { returnNo, orderNo } from '../lib/money.js';
-import { disabledCountries } from '../lib/markets.js';
+import { getDisabledMarkets, isClubMarketEnabled } from '../lib/markets.js';
 import { notifyUser } from '../lib/notifyUser.js';
 import { storeStatus } from '../lib/storeStatus.js';
 import { alertClub } from '../lib/clubAlerts.js';
 import { activeAutomaticPromos, productSale, bestPromotion, promoLabel } from '../lib/promos.js';
 import { listOrders } from './player.js';
 import { cancelability, playerInclude, playerOrder } from '../lib/orders.js';
+import { getClubModules } from '../lib/features.js';
 
 // Player levels, in the order the shop shows them. Stored per product as attributes.level.
 const LEVELS = ['Beginner', 'Intermediate', 'Advanced', 'Pro', 'All levels'];
@@ -26,7 +27,7 @@ const publicClub = (c) => ({ acceptingOrders: c.onlineOrders, returnInstructions
 
 async function liveClub(slug) {
   const club = await prisma.club.findUnique({ where: { slug } });
-  if (!club || club.status !== 'LIVE' || (club.country && (await disabledCountries()).has(club.country))) throw notFound('This store is not open');
+  if (!club || club.status !== 'LIVE' || !isClubMarketEnabled(club, await getDisabledMarkets())) throw notFound('This store is not open');
   return club;
 }
 
@@ -48,10 +49,11 @@ store.get('/locate', async (req, res) => {
 
 store.get('/clubs', async (req, res) => {
   const q = String(req.query.q || '').trim();
+  const city = String(req.query.city || '').trim().toLowerCase();
   const where = { status: 'LIVE' };
   if (q) where.OR = [{ name: { contains: q, mode: 'insensitive' } }, { city: { contains: q, mode: 'insensitive' } }];
-  const off = await disabledCountries();
-  const clubs = (await prisma.club.findMany({ where, orderBy: { name: 'asc' }, take: 100 })).filter((c) => !off.has(c.country));
+  const off = await getDisabledMarkets();
+  const clubs = (await prisma.club.findMany({ where, orderBy: { name: 'asc' }, take: 100 })).filter((c) => isClubMarketEnabled(c, off) && (!city || (c.city || '').trim().toLowerCase() === city));
   const at = latlng(req.query);
   const out = clubs.map((c) => {
     const r = at ? reach(c, at.lat, at.lng) : null;
@@ -63,7 +65,8 @@ store.get('/clubs', async (req, res) => {
 
 // In-stock products across every live club, for the public website. Must stay above /:slug.
 store.get('/showcase', async (_req, res) => {
-  const clubs = await prisma.club.findMany({ where: { status: 'LIVE' } });
+  const off = await getDisabledMarkets();
+  const clubs = (await prisma.club.findMany({ where: { status: 'LIVE', onlineOrders: true } })).filter((c) => isClubMarketEnabled(c, off));
   const products = [];
   for (const club of clubs) {
     const rows = await prisma.product.findMany({ where: { clubId: club.id, archived: false, sellOnline: true, NOT: { category: 'Service' } }, include: { variants: true } });
@@ -98,8 +101,8 @@ store.get('/products', async (req, res) => {
   if (!located) return res.json({ total: 0, located: false, needsLocation: true, clubsNearby: 0, nearest: null, categories: [], sports: [], brands: [], levels: [], priceMinCents: 0, priceMaxCents: 0, products: [] });
   const minPrice = req.query.minPrice ? Number(req.query.minPrice) : null;
   const maxPrice = req.query.maxPrice ? Number(req.query.maxPrice) : null;
-  const off = await disabledCountries();
-  const allClubs = (await prisma.club.findMany({ where: { status: 'LIVE' } })).filter((c) => !off.has(c.country) && c.onlineOrders);
+  const off = await getDisabledMarkets();
+  const allClubs = (await prisma.club.findMany({ where: { status: 'LIVE' } })).filter((c) => isClubMarketEnabled(c, off) && c.onlineOrders);
   // With a location, only clubs within browsing reach are shown, each tagged with its distance.
   const dist = (c) => (located ? milesBetween(lat, lng, c.lat, c.lng) : null);
   const clubs = located ? allClubs.filter((c) => { const d = dist(c); return d != null && d <= BROWSE_RADIUS_MI(c); }) : allClubs;
@@ -122,7 +125,7 @@ store.get('/products', async (req, res) => {
       // The same item (brand + name) stocked by several clubs is ONE listing with a club count;
       // the link points at the club holding the most stock.
       const fromCents = Math.min(...variants.map((v) => v.priceCents));
-      const key = `${(p.brand || '').toLowerCase()}|${p.name.toLowerCase()}`;
+      const key = `${(p.brand || '').toLowerCase()}|${p.name.toLowerCase()}|${club.currency}`;
       const g = groups.get(key);
       if (!g) {
         groups.set(key, {
@@ -133,12 +136,17 @@ store.get('/products', async (req, res) => {
           club: { slug: club.slug, name: club.name, city: club.city, country: club.country }
         });
       } else {
-        g.clubCount += 1; g.inStock += inStock; g.fromCents = Math.min(g.fromCents, fromCents);
-        g.sameDay = g.sameDay || sameDay;
-        // Point at the closest club when we know where the player is, otherwise the best-stocked.
+        g.clubCount += 1; g.inStock += inStock;
+        // Point at the closest club when we know where the player is, otherwise the best-stocked,
+        // and show THAT club's price/sale/availability so the card matches its ProductPage.
         const closer = located ? distanceMi != null && (g.distanceMi == null || distanceMi < g.distanceMi) : inStock > g.bestStock;
         if (inStock > g.bestStock) g.bestStock = inStock;
-        if (closer) { g.id = p.id; g.distanceMi = distanceMi; g.club = { slug: club.slug, name: club.name, city: club.city, country: club.country }; }
+        if (closer) {
+          g.id = p.id; g.distanceMi = distanceMi; g.sameDay = sameDay;
+          g.fromCents = fromCents; g.currency = club.currency; g.sale = productSale(promos, p);
+          if (p.images[0]?.url) g.image = p.images[0].url;
+          g.club = { slug: club.slug, name: club.name, city: club.city, country: club.country };
+        }
       }
     }
   }
@@ -177,12 +185,15 @@ store.get('/products', async (req, res) => {
 store.post('/:slug/availability', async (req, res) => {
   const club = await liveClub(req.params.slug);
   const variantIds = Array.isArray(req.body?.variantIds) ? [...new Set(req.body.variantIds.map(String))].slice(0, 50) : [];
-  const stock = await stockFor(club.id, variantIds);
-  const pickupLocationId = await defaultLocationId(club.id);
+  const [stock, pickupLocationId, mods] = await Promise.all([
+    stockFor(club.id, variantIds),
+    defaultLocationId(club.id),
+    getClubModules()
+  ]);
   res.json({
     pickupLocationId,
     stock: Object.fromEntries(variantIds.map((id) => [id, {
-      atPickup: stock[id]?.byLocation?.[pickupLocationId] ?? 0,
+      atPickup: mods.locations ? (stock[id]?.byLocation?.[pickupLocationId] ?? 0) : (stock[id]?.total ?? 0),
       total: stock[id]?.total ?? 0
     }]))
   });
@@ -200,7 +211,8 @@ store.get('/pickup-options', async (req, res) => {
   const lat = at?.lat ?? null, lng = at?.lng ?? null;
   if (!at) return res.json({ usingFavorites: false, needsLocation: true, options: [] });
 
-  const clubs = (await prisma.club.findMany({ where: { status: 'LIVE' } })).filter((c) => c.onlineOrders && reach(c, lat, lng).pickupOk);
+  const off = await getDisabledMarkets();
+  const clubs = (await prisma.club.findMany({ where: { status: 'LIVE' } })).filter((c) => isClubMarketEnabled(c, off) && c.onlineOrders && reach(c, lat, lng).pickupOk);
   const byClub = Object.fromEntries(clubs.map((c) => [c.id, c]));
   const rows = await prisma.product.findMany({
     where: {
@@ -211,13 +223,14 @@ store.get('/pickup-options', async (req, res) => {
     include: { variants: true }
   });
 
+  const mods = await getClubModules();
   let options = [];
   for (const p of rows) {
     const club = byClub[p.clubId];
     if (!club) continue;
     const stock = await stockFor(club.id);
     const pickupLocationId = await defaultLocationId(club.id);
-    const atPickup = p.variants.filter((v) => !v.isService).reduce((s, v) => s + Math.max(stock[v.id]?.byLocation?.[pickupLocationId] ?? 0, 0), 0);
+    const atPickup = p.variants.filter((v) => !v.isService).reduce((s, v) => s + Math.max(mods.locations ? (stock[v.id]?.byLocation?.[pickupLocationId] ?? 0) : (stock[v.id]?.total ?? 0), 0), 0);
     options.push({ club: { slug: club.slug, name: club.name, city: club.city, country: club.country }, productId: p.id, atPickup, distanceMi: milesBetween(lat, lng, club.lat, club.lng) });
   }
 
@@ -288,13 +301,19 @@ store.get('/:slug/products/:id', async (req, res) => {
   const strings = p.allowStringing
     ? await prisma.product.findMany({ where: { clubId: club.id, archived: false, category: { contains: 'String', mode: 'insensitive' } }, include: { variants: true } })
     : [];
+  const strStock = strings.length ? await stockFor(club.id, strings.flatMap((s) => s.variants.map((v) => v.id))) : {};
   const stringSvc = await prisma.variant.findFirst({ where: { clubId: club.id, sku: STRING_SKU } });
   res.json({
     club: publicClub(club), status: await storeStatus(club), sale: productSale(await activeAutomaticPromos(club.id), p),
     product: { ...p, variants: variants.map((v) => ({ ...withStock(v, stock), stockByLocation: undefined, costCents: undefined })) },
     optionNames: Object.keys(variantOptionValues(variants)),
     stringingPriceCents: stringSvc?.priceCents ?? null,
-    strings: strings.flatMap((s) => s.variants.map((v) => ({ id: v.id, name: s.name + (Object.values(v.options || {}).length ? ' · ' + Object.values(v.options).join(' ') : '') })))
+    strings: strings.flatMap((s) => s.variants
+      .filter((v) => (v.unit === 'm' || v.unit === 'each') && (strStock[v.id]?.total ?? 0) >= (v.unit === 'm' ? 10 : 1))
+      .map((v) => ({
+        id: v.id, unit: v.unit, stock: strStock[v.id]?.total ?? 0,
+        name: s.name + (Object.values(v.options || {}).length ? ' · ' + Object.values(v.options).join(' ') : '')
+      })))
   });
 });
 
@@ -305,6 +324,7 @@ store.post('/:slug/join', requireAuth, async (req, res) => {
   const existing = await prisma.membership.findUnique({ where: { clubId_userId: { clubId: club.id, userId: req.user.id } } });
 
   if (b.memberNo) {
+    if (!(await getClubModules()).members) throw forbidden('Members & billing is currently locked.');
     const m = await prisma.membership.findUnique({ where: { clubId_memberNo: { clubId: club.id, memberNo: b.memberNo } } });
     const last = (b.lastName || '').toLowerCase();
     if (!m || !last || !m.name.toLowerCase().endsWith(last)) throw badRequest('We could not match that membership number and last name');
@@ -333,6 +353,7 @@ const checkoutSchema = z.object({
   // rather than today, once the desk itself is short.
   promoCode: z.string().trim().max(30).optional(),
   anyLocation: z.boolean().optional(),
+  useStoreCredit: z.boolean().optional(),
   pickupEta: z.enum(['TODAY', 'NEXT_DAY']).optional(),
   lines: z.array(z.object({
     variantId: z.string(),
@@ -344,15 +365,13 @@ const checkoutSchema = z.object({
 store.post('/:slug/checkout', requireAuth, async (req, res) => {
   const club = await liveClub(req.params.slug);
   const b = parse(checkoutSchema, req.body);
+  const mods = await getClubModules();
+  if (b.paymentMethod === 'ACCOUNT' && !mods.members) throw forbidden('Members & billing is currently locked.');
   // The club's own controls: paused shop, pickup or delivery switched off, closed today, past the cut-off.
   const status = await storeStatus(club);
   if (!status.accepting) throw badRequest(status.pauseNote || `${club.name} isn't taking online orders right now.`);
   if (b.fulfilment === 'PICKUP' && !status.pickup) throw badRequest(`${club.name} isn't offering pickup right now.`);
   if (b.fulfilment === 'SHIP' && !status.delivery) throw badRequest(status.deliveryReason || `${club.name} isn't offering delivery right now.`);
-  let membership = await prisma.membership.findUnique({ where: { clubId_userId: { clubId: club.id, userId: req.user.id } } });
-  if (!membership) {
-    membership = await prisma.membership.create({ data: { clubId: club.id, userId: req.user.id, name: req.user.name, email: req.user.email, isMember: false, limitCents: 0 } });
-  }
   // Orders never cross countries or distance. Checked here, on the server, whatever the browser shows.
   if (club.lat == null || club.lng == null) throw badRequest(`${club.name} hasn't set its location yet, so it can't take online orders.`);
   const near = reach(club, b.location.lat, b.location.lng);
@@ -370,13 +389,22 @@ store.post('/:slug/checkout', requireAuth, async (req, res) => {
   }
   const needed = {};
   for (const l of b.lines) needed[l.variantId] = (needed[l.variantId] || 0) + l.qty;
-  const locationId = b.anyLocation ? await bestLocationId(club.id, needed) : await defaultLocationId(club.id);
-  const order = await prisma.$transaction((tx) => createOrder(tx, {
-    club, channel: 'ONLINE', fulfilment: b.fulfilment, paymentMethod: b.paymentMethod, membership,
-    customer: req.user, customerName: req.user.name, locationId, shipAddress: b.fulfilment === 'SHIP' ? { ...b.shipAddress, lat: shipTo.lat, lng: shipTo.lng } : b.shipAddress, lines: b.lines, promoCode: b.promoCode,
-    actorKind: 'PLAYER', actorName: req.user.name, userId: req.user.id
-  }));
-  if (b.pickupEta === 'NEXT_DAY') await event(prisma, order.id, 'Reserved for next-day pickup (not on the shelf at the desk today)', 'PLAYER', req.user.name);
+  const locationId = mods.locations && b.anyLocation ? await bestLocationId(club.id, needed) : await defaultLocationId(club.id);
+  const order = await prisma.$transaction(async (tx) => {
+    // Acquire the club lock before creating a guest membership so concurrent first-time checkouts don't race on (clubId, userId).
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${club.id}))`;
+    let membership = await tx.membership.findUnique({ where: { clubId_userId: { clubId: club.id, userId: req.user.id } } });
+    if (!membership) {
+      membership = await tx.membership.create({ data: { clubId: club.id, userId: req.user.id, name: req.user.name, email: req.user.email, isMember: false, limitCents: 0 } });
+    }
+    return createOrder(tx, {
+      club, channel: 'ONLINE', fulfilment: b.fulfilment, paymentMethod: b.paymentMethod, membership,
+      customer: req.user, customerName: req.user.name, locationId, shipAddress: b.fulfilment === 'SHIP' ? { ...b.shipAddress, lat: shipTo.lat, lng: shipTo.lng } : b.shipAddress,
+      lines: b.lines, promoCode: b.promoCode, anyLocation: !!(mods.locations && b.anyLocation), useStoreCredit: b.useStoreCredit,
+      actorKind: 'PLAYER', actorName: req.user.name, userId: req.user.id
+    });
+  }, { timeout: 20000, maxWait: 10000 });
+  if (mods.locations && b.pickupEta === 'NEXT_DAY') await event(prisma, order.id, 'Reserved for next-day pickup (not on the shelf at the desk today)', 'PLAYER', req.user.name);
   await notifyUser(req.user.id, { kind: 'order', title: `Order ${order.seq != null ? 'A-' + String(order.seq).padStart(5, '0') : ''} placed`, body: `${club.name} has it and will update you here.`, link: '/me/orders/' + order.id });
   await alertClub(club.id, { kind: 'order', title: `New online order ${orderNo(order.seq)}`, body: `${req.user.name} · ${b.lines.reduce((s, l) => s + l.qty, 0)} item${b.lines.reduce((s, l) => s + l.qty, 0) === 1 ? '' : 's'} · ${b.fulfilment === 'SHIP' ? 'delivery' : 'pickup'}`, link: `/club/${club.id}/orders` });
   res.status(201).json({ id: order.id });
@@ -385,10 +413,15 @@ store.post('/:slug/checkout', requireAuth, async (req, res) => {
 // What would this cart cost with a coupon code? No side effects: the real discount is applied at checkout.
 store.post('/:slug/promo-preview', async (req, res) => {
   const club = await liveClub(req.params.slug);
-  const b = parse(z.object({ lines: z.array(z.object({ variantId: z.string(), qty: z.number().int().positive().max(20) })).min(1).max(30), code: z.string().trim().max(30).optional() }), req.body);
+  const b = parse(z.object({ lines: z.array(z.object({ variantId: z.string(), qty: z.number().int().positive().max(20), hasStringing: z.boolean().optional() })).min(1).max(30), code: z.string().trim().max(30).optional() }), req.body);
   const variants = await prisma.variant.findMany({ where: { id: { in: b.lines.map((l) => l.variantId) }, clubId: club.id }, include: { product: true } });
   const by = Object.fromEntries(variants.map((v) => [v.id, v]));
   const lines = b.lines.filter((l) => by[l.variantId]).map((l) => { const v = by[l.variantId]; return { sport: v.product.sport, category: v.product.category, brand: v.product.brand, totalCents: v.priceCents * l.qty }; });
+  const strQty = b.lines.filter((l) => l.hasStringing).reduce((s, l) => s + l.qty, 0);
+  if (strQty > 0) {
+    const svc = await prisma.variant.findFirst({ where: { clubId: club.id, sku: STRING_SKU }, include: { product: true } });
+    if (svc) lines.push({ sport: svc.product?.sport || 'Service', category: svc.product?.category || 'Service', brand: svc.product?.brand || null, totalCents: svc.priceCents * strQty });
+  }
   const subtotalCents = lines.reduce((s, l) => s + l.totalCents, 0);
   try {
     const best = await bestPromotion(prisma, club.id, { lines, code: b.code });
@@ -412,15 +445,16 @@ me.get('/orders/:id', async (req, res) => {
   res.json({ ...playerOrder(o), cancel: cancelability(o), returnable, returns: o.returns.map((x) => ({ ...x, number: returnNo(x.seq) })) });
 });
 
-// Lines a player can still send back: delivered/collected, within the window, not strung, not a service.
+// Lines a player can still send back: online delivered/collected orders within the window, not strung, not a service.
 function returnableLines(o) {
-  if (o.status !== 'COMPLETED') return [];
-  const ageDays = (Date.now() - new Date(o.updatedAt).getTime()) / 86400000;
+  if (o.channel !== 'ONLINE' || o.status !== 'COMPLETED') return [];
+  const ageDays = (Date.now() - new Date(o.completedAt || o.createdAt).getTime()) / 86400000;
   if (ageDays > o.club.returnWindowDays) return [];
   const already = {};
   for (const ret of o.returns) if (ret.status !== 'REJECTED') for (const l of ret.lines) already[l.orderLineId] = (already[l.orderLineId] || 0) + l.qty;
+  const jobLineIds = new Set((o.stringJobs || []).map((j) => j.orderLineId).filter(Boolean));
   return o.lines
-    .filter((l) => !l.variant.isService && !l.stringJobId)
+    .filter((l) => !l.variant.isService && !l.stringJobId && !jobLineIds.has(l.id))
     .map((l) => ({ orderLineId: l.id, name: l.name, maxQty: l.qty - (already[l.id] || 0), unitCents: l.unitCents }))
     .filter((l) => l.maxQty > 0);
 }
@@ -445,16 +479,22 @@ me.post('/orders/:id/returns', async (req, res) => {
 });
 
 me.get('/memberships', async (req, res) => {
+  const mods = await getClubModules();
   const list = await prisma.membership.findMany({
     where: { userId: req.user.id },
     include: {
       club: { select: { id: true, name: true, slug: true, currency: true } },
-      statements: { orderBy: { createdAt: 'desc' }, take: 6 },
-      entries: { orderBy: { createdAt: 'desc' }, take: 10 }
+      ...(mods.members && {
+        statements: { orderBy: { createdAt: 'desc' }, take: 6 },
+        entries: { orderBy: { createdAt: 'desc' }, take: 10 }
+      })
     }
   });
+  const memberships = mods.members
+    ? list
+    : list.map((m) => ({ ...m, isMember: false, memberNo: null, balanceCents: 0, limitCents: 0, entries: [], statements: [] }));
   const jobs = await prisma.stringJob.findMany({ where: { customerId: req.user.id, status: { not: 'COLLECTED' } }, include: { club: { select: { name: true } } } });
-  res.json({ memberships: list, stringJobs: jobs });
+  res.json({ memberships, stringJobs: jobs });
 });
 
 // Up to 5 clubs a player plays at often, used to default the pickup-club picker at checkout
@@ -462,17 +502,20 @@ me.get('/memberships', async (req, res) => {
 const FAVORITE_LIMIT = 5;
 
 me.get('/favorite-clubs', async (req, res) => {
-  const rows = await prisma.membership.findMany({
-    where: { userId: req.user.id, isFavorite: true },
-    include: { club: { select: { slug: true, name: true, city: true } } },
-    orderBy: { createdAt: 'asc' }
-  });
-  res.json(rows.map((m) => m.club));
+  const [rows, off] = await Promise.all([
+    prisma.membership.findMany({
+      where: { userId: req.user.id, isFavorite: true },
+      include: { club: { select: { slug: true, name: true, city: true, country: true, status: true } } },
+      orderBy: { createdAt: 'asc' }
+    }),
+    getDisabledMarkets()
+  ]);
+  res.json(rows.filter((m) => m.club.status === 'LIVE' && isClubMarketEnabled(m.club, off)).map((m) => ({ slug: m.club.slug, name: m.club.name, city: m.club.city })));
 });
 
 me.post('/favorite-clubs/:slug', async (req, res) => {
   const club = await prisma.club.findUnique({ where: { slug: req.params.slug } });
-  if (!club || club.status !== 'LIVE') throw notFound('Club not found');
+  if (!club || club.status !== 'LIVE' || !isClubMarketEnabled(club, await getDisabledMarkets())) throw notFound('Club not found');
   let membership = await prisma.membership.findUnique({ where: { clubId_userId: { clubId: club.id, userId: req.user.id } } });
   if (membership?.isFavorite) return res.json({ ok: true });
   const count = await prisma.membership.count({ where: { userId: req.user.id, isFavorite: true } });

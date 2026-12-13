@@ -32,6 +32,10 @@ function AdminOrder({ id, onChanged }) {
         <StatusPill status={o.status} label={o.statusLabel} />
       </div>
       {o.lines.map((l) => <div key={l.id} className="kv small"><span>{l.qty} × {l.name}</span><span>{money(l.qty * l.unitCents, o.club.currency)}</span></div>)}
+      {o.discountCents > 0 && <div className="kv small" style={{ color: 'var(--lime-ink)' }}><span>Discount{o.discountLabel ? ` (${o.discountLabel})` : ''}</span><span>−{money(o.discountCents, o.club.currency)}</span></div>}
+      {o.shipCents > 0 && <div className="kv small"><span>Shipping</span><span>{money(o.shipCents, o.club.currency)}</span></div>}
+      {o.taxCents > 0 && <div className="kv small"><span>Tax</span><span>{money(o.taxCents, o.club.currency)}</span></div>}
+      {o.storeCreditCents > 0 && <div className="kv small" style={{ color: 'var(--lime-ink)' }}><span>Store credit</span><span>−{money(o.storeCreditCents, o.club.currency)}</span></div>}
       <div className="kv"><strong>Total</strong><strong>{money(o.totalCents, o.club.currency)}</strong></div>
       <span className="small muted">{titleCase(o.paymentMethod)} · {titleCase(o.paymentStatus)} · Armerd fee {money(o.feeCents, o.club.currency)}</span>
       <Timeline steps={orderSteps(o)} />
@@ -52,7 +56,7 @@ function AdminOrder({ id, onChanged }) {
           <span className="small muted">Acting for the club. Your reason is logged and shown in the club’s activity.</span>
           <div className="row">
             {o.status !== 'SHIPPED' || o.fulfilment === 'SHIP' ? <button className="btn primary" disabled={act.busy} onClick={advance}>Move to next step{needsPay ? ' (collect by card)' : ''}</button> : null}
-            {o.status !== 'SHIPPED' && <button className="btn danger" disabled={act.busy} onClick={cancel}>Cancel &amp; refund</button>}
+            {(o.status !== 'SHIPPED' || ['FAILED', 'CANCELLED'].includes(o.delivery?.status)) && <button className="btn danger" disabled={act.busy} onClick={cancel}>Cancel &amp; refund</button>}
           </div>
         </div>
       )}

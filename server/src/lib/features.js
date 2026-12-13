@@ -6,12 +6,14 @@ const KEY = 'clubModules';
 export const DEFAULT_CLUB_MODULES = {
   orders: false,
   members: false,
-  onlineStore: false
+  onlineStore: false,
+  locations: false
 };
 export const MODULE_LABELS = {
   orders: 'Orders & fulfilment',
   members: 'Members & billing',
-  onlineStore: 'Online store'
+  onlineStore: 'Online store',
+  locations: 'Multi-location stock'
 };
 
 let cache = null;
@@ -22,7 +24,8 @@ function normalize(raw) {
   return {
     orders: typeof v.orders === 'boolean' ? v.orders : DEFAULT_CLUB_MODULES.orders,
     members: typeof v.members === 'boolean' ? v.members : DEFAULT_CLUB_MODULES.members,
-    onlineStore: typeof v.onlineStore === 'boolean' ? v.onlineStore : DEFAULT_CLUB_MODULES.onlineStore
+    onlineStore: typeof v.onlineStore === 'boolean' ? v.onlineStore : DEFAULT_CLUB_MODULES.onlineStore,
+    locations: typeof v.locations === 'boolean' ? v.locations : DEFAULT_CLUB_MODULES.locations
   };
 }
 

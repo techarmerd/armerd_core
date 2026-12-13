@@ -1,5 +1,8 @@
 // Shared taxonomy helpers for Level 1 (Sport), Level 2 (CategoryTemplate & ClubCategory), and Level 3 specs.
-export const ALLOWED_SPORTS = ['Badminton', 'Pickleball', 'Padel', 'Basketball', 'Table Tennis'];
+export const ALLOWED_SPORTS = [
+  'Badminton', 'Pickleball', 'Padel', 'Basketball', 'Table Tennis',
+  'Squash', 'Tennis', 'Cricket', 'Football', 'Volleyball', 'Swimming', 'Cycling'
+];
 
 export const slugifyCategory = (name) =>
   String(name || '')

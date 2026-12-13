@@ -14,7 +14,7 @@
     "db:clubs": "node --env-file=.env prisma/seed-clubs.js",
     "db:delivery": "node --env-file=.env prisma/seed-delivery.js",
     "db:platform": "node --env-file=.env prisma/seed-platform.js",
-    "db:reset": "prisma db push --force-reset && node --env-file=.env prisma/seed.js",
+    "db:reset": "prisma db push --force-reset && node --env-file=.env prisma/seed.js --allow-demo-data",
     "check": "node --check src/index.js",
     "db:deploy": "prisma migrate deploy",
     "db:bootstrap": "node --env-file=.env prisma/bootstrap.js",

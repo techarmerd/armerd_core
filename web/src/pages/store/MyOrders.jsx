@@ -53,7 +53,7 @@ export default function MyOrders() {
               <div className="orderrow-actions">
                 <Link className="btn small" to={'/me/orders/' + o.id}>{['NEW', 'PICKING', 'READY', 'SHIPPED'].includes(o.status) ? 'Track' : 'Details'}</Link>
                 {o.cancel?.ok && <button className="btn small danger" onClick={() => setCancelling(o)}>Cancel</button>}
-                {o.status === 'COMPLETED' && <Link className="btn small" to={'/me/orders/' + o.id + '#return'}>Return</Link>}
+                {o.channel === 'ONLINE' && o.status === 'COMPLETED' && <Link className="btn small" to={'/me/orders/' + o.id + '#return'}>Return</Link>}
                 {o.channel === 'ONLINE' && <button className="btn small" disabled={reordering} onClick={() => reorder(o.id)}>Reorder</button>}
               </div>
             </div>

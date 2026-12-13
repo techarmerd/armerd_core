@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { config } from './config.js';
-import { HttpError } from './http.js';
+import { prisma } from './db.js';
+import { badRequest, HttpError } from './http.js';
 
 // Where uploaded files (product photos) are kept. "local" writes to server/uploads and is for development and
 // single-machine setups. "s3" uses any S3-compatible bucket (AWS S3 in Mumbai, Cloudflare R2, MinIO) so files
@@ -37,4 +39,62 @@ export async function removeFile(url) {
       fs.unlinkSync(path.join(UPLOAD_DIR, url.slice('/uploads/'.length)));
     }
   } catch { /* already gone */ }
+}
+
+const sniffImage = (buf) => (
+  buf.length > 12 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff ? 'jpg'
+    : buf.length > 12 && buf.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? 'png'
+    : buf.length > 12 && buf.slice(0, 4).toString() === 'RIFF' && buf.slice(8, 12).toString() === 'WEBP' ? 'webp'
+    : null
+);
+
+/**
+ * Validates a base64 image data URL (JPEG/PNG/WebP, <= 3 MB) and stores it.
+ */
+export async function putDataUrlImage(folder, dataUrl) {
+  const m = /^data:image\/(?:jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
+  if (!m) throw badRequest('Upload a JPEG, PNG or WebP image.');
+  const buf = Buffer.from(m[1], 'base64');
+  if (buf.length > 3 * 1024 * 1024) throw badRequest('That image is over 3 MB. Try a smaller one.');
+  const ext = sniffImage(buf);
+  if (!ext) throw badRequest('That file isn’t a valid JPEG, PNG or WebP image.');
+  return putFile(`${folder}/${crypto.randomBytes(12).toString('hex')}.${ext}`, buf, ext);
+}
+
+/**
+ * Uploads and sets the club's UPI QR scanner image, deleting any previous one.
+ */
+export async function saveClubUpiQr(club, dataUrl) {
+  const url = await putDataUrlImage(`${club.id}/upi`, dataUrl);
+  const updated = await prisma.club.update({ where: { id: club.id }, data: { upiQrUrl: url } });
+  if (club.upiQrUrl && club.upiQrUrl !== url) await removeFile(club.upiQrUrl);
+  return updated;
+}
+
+/**
+ * Clears the club's UPI QR scanner image and deletes the stored file.
+ */
+export async function deleteClubUpiQr(club) {
+  const updated = await prisma.club.update({ where: { id: club.id }, data: { upiQrUrl: null } });
+  if (club.upiQrUrl) await removeFile(club.upiQrUrl);
+  return updated;
+}
+
+/**
+ * Uploads and sets a venue's UPI QR scanner image, deleting any previous one.
+ */
+export async function saveVenueUpiQr(venue, dataUrl) {
+  const url = await putDataUrlImage(`${venue.clubId}/venues/${venue.id}/upi`, dataUrl);
+  const updated = await prisma.venue.update({ where: { id: venue.id }, data: { upiQrUrl: url } });
+  if (venue.upiQrUrl && venue.upiQrUrl !== url) await removeFile(venue.upiQrUrl);
+  return updated;
+}
+
+/**
+ * Clears a venue's UPI QR scanner image and deletes the stored file.
+ */
+export async function deleteVenueUpiQr(venue) {
+  const updated = await prisma.venue.update({ where: { id: venue.id }, data: { upiQrUrl: null } });
+  if (venue.upiQrUrl) await removeFile(venue.upiQrUrl);
+  return updated;
 }

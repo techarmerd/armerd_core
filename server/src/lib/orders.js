@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { prisma } from './db.js';
-import { badRequest, notFound, HttpError } from './http.js';
+import { badRequest, forbidden, notFound, HttpError } from './http.js';
+import { getClubModules } from './features.js';
 import { move } from './stock.js';
 import { payments } from './payments.js';
 import { notify } from './notify.js';
@@ -129,18 +130,37 @@ export async function advanceOrder(orderId, { actorKind, actorName, collectWith,
   if (isShip && cur.status === 'READY') verified = await verifyRider(orderId, { riderPin, manualReason, canOverride });
   else verified = await verifyPickup(orderId, { pickupCode, manualReason, canOverride });
   return prisma.$transaction(async (tx) => {
-    const order = await tx.order.findUnique({ where: { id: orderId }, include: { customer: true, club: true } });
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orderId}))`;
+    const order = await tx.order.findUnique({ where: { id: orderId }, include: { customer: true, club: true, membership: true } });
     if (!order) throw notFound('Order not found');
     if (order.status === 'CANCELLED' || order.status === 'COMPLETED') throw badRequest('This order is already closed');
     const flow = FLOW[order.fulfilment];
     const next = flow[flow.indexOf(order.status) + 1];
     if (!next) throw badRequest('Nothing left to do on this order');
 
-    const data = { status: next, ...(verified && !isShip && { pickupVerifiedAt: new Date(), pickupVerifiedBy: verified.by }) };
+    const data = {
+      status: next,
+      ...(verified && !isShip && { pickupVerifiedAt: new Date(), pickupVerifiedBy: verified.by }),
+      ...(next === 'COMPLETED' && { completedAt: new Date() })
+    };
     if (next === 'COMPLETED' && order.paymentStatus === 'PENDING') {
-      if (!['CARD', 'CASH'].includes(collectWith)) throw badRequest('Take payment (card or cash) before handing over');
-      const pay = await payments.charge({ amountCents: order.totalCents, club: order.club });
-      Object.assign(data, { paymentStatus: 'PAID', paymentRef: pay.ref, paymentMethod: collectWith });
+      const dueCents = Math.max(0, order.totalCents - (order.storeCreditCents || 0));
+      if (dueCents === 0) {
+        Object.assign(data, { paymentStatus: 'PAID', paymentRef: 'store_credit' });
+      } else if (collectWith === 'ACCOUNT') {
+        const mods = await getClubModules();
+        if (!mods.members) throw forbidden('Members & billing is currently locked.');
+        if (!order.membership?.isMember) throw badRequest('Member account payment requires a club membership');
+        if (order.membership.balanceCents + dueCents > order.membership.limitCents) throw badRequest('That would take the member account over its limit');
+        await tx.accountEntry.create({ data: { membershipId: order.membership.id, amountCents: dueCents, description: 'Pickup ' + orderNo(order.seq), orderId } });
+        await tx.membership.update({ where: { id: order.membership.id }, data: { balanceCents: { increment: dueCents } } });
+        Object.assign(data, { paymentStatus: 'PAID', paymentRef: 'account', paymentMethod: 'ACCOUNT' });
+      } else {
+        const mods = await getClubModules();
+        if (!['CARD', 'CASH', 'UPI'].includes(collectWith)) throw badRequest(mods.members ? 'Take payment (card, cash, UPI or member account) before handing over' : 'Take payment (card, cash or UPI) before handing over');
+        const pay = collectWith === 'CARD' ? await payments.charge({ amountCents: dueCents, club: order.club }) : { ref: collectWith.toLowerCase() };
+        Object.assign(data, { paymentStatus: 'PAID', paymentRef: pay.ref, paymentMethod: collectWith });
+      }
     }
     const updated = await tx.order.update({ where: { id: orderId }, data });
     const label = STATUS_LABEL[order.fulfilment][next];
@@ -168,34 +188,75 @@ export async function advanceOrder(orderId, { actorKind, actorName, collectWith,
 }
 
 // Cancel an open order: put stock back, refund or reverse the account charge.
-export async function cancelOrder(orderId, { actorKind, actorName, reason, userId }) {
+export async function cancelOrder(orderId, { actorKind, actorName, reason, userId, restock = true }) {
   let batchId = null;
   const result = await prisma.$transaction(async (tx) => {
-    const order = await tx.order.findUnique({ where: { id: orderId }, include: { lines: { include: { variant: true } }, club: true } });
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orderId}))`;
+    const order = await tx.order.findUnique({
+      where: { id: orderId },
+      include: { lines: { include: { variant: true } }, club: true, delivery: { select: { status: true } } }
+    });
     if (!order) throw notFound('Order not found');
-    if (['CANCELLED', 'COMPLETED', 'SHIPPED'].includes(order.status)) throw badRequest('Only open orders can be cancelled; use a return instead');
+    const canCancelShipped = order.status === 'SHIPPED' && ['FAILED', 'CANCELLED'].includes(order.delivery?.status);
+    if (['CANCELLED', 'COMPLETED'].includes(order.status) || (order.status === 'SHIPPED' && !canCancelShipped)) {
+      throw badRequest('Only open orders can be cancelled; use a return instead');
+    }
 
-    const locationId = order.locationId;
-    for (const l of order.lines) {
-      if (!l.variant.isService && locationId) {
-        await move(tx, { clubId: order.clubId, variantId: l.variantId, locationId, qty: l.qty, reason: 'CANCEL', ref: orderNo(order.seq), userId });
+    const ref = orderNo(order.seq);
+    if (restock) {
+      const sales = await tx.stockMovement.findMany({
+        where: { clubId: order.clubId, ref, reason: 'SALE', qty: { lt: 0 } }
+      });
+      if (sales.length) {
+        for (const s of sales) {
+          await move(tx, { clubId: order.clubId, variantId: s.variantId, locationId: s.locationId, qty: -s.qty, reason: 'CANCEL', ref, userId });
+        }
+      } else if (order.locationId) {
+        for (const l of order.lines) {
+          if (!l.variant.isService) {
+            await move(tx, { clubId: order.clubId, variantId: l.variantId, locationId: order.locationId, qty: l.qty, reason: 'CANCEL', ref, userId });
+          }
+        }
       }
     }
     let paymentStatus = order.paymentStatus;
-    if (order.paymentStatus === 'PAID') {
-      if (order.paymentMethod === 'ACCOUNT' && order.membershipId) {
-        await tx.accountEntry.create({ data: { membershipId: order.membershipId, amountCents: -order.totalCents, description: 'Cancelled ' + orderNo(order.seq), orderId } });
-        await tx.membership.update({ where: { id: order.membershipId }, data: { balanceCents: { decrement: order.totalCents } } });
-      } else {
-        await payments.refund({ paymentRef: order.paymentRef, amountCents: order.totalCents });
+    if (['PAID', 'PARTIALLY_REFUNDED'].includes(order.paymentStatus)) {
+      const totalCredit = order.storeCreditCents || 0;
+      if (totalCredit > 0 && order.membershipId) {
+        await tx.membership.update({ where: { id: order.membershipId }, data: { storeCreditCents: { increment: totalCredit } } });
+      }
+      const paidRemaining = Math.max(0, order.totalCents - totalCredit - order.refundedCents);
+      if (paidRemaining > 0) {
+        if (order.paymentMethod === 'ACCOUNT' && order.membershipId) {
+          await tx.accountEntry.create({ data: { membershipId: order.membershipId, amountCents: -paidRemaining, description: 'Cancelled ' + ref, orderId } });
+          await tx.membership.update({ where: { id: order.membershipId }, data: { balanceCents: { decrement: paidRemaining } } });
+        } else if (order.paymentMethod === 'SPLIT' && Array.isArray(order.payments)) {
+          const splitTotal = order.payments.reduce((s, p) => s + p.cents, 0) || 1;
+          let alloc = 0;
+          for (const [i, p] of order.payments.entries()) {
+            const share = i === order.payments.length - 1 ? paidRemaining - alloc : Math.round((paidRemaining * p.cents) / splitTotal);
+            alloc += share;
+            if (share <= 0) continue;
+            if (p.method === 'CARD') await payments.refund({ paymentRef: order.paymentRef, amountCents: share });
+            else if (p.method === 'ACCOUNT' && order.membershipId) {
+              await tx.accountEntry.create({ data: { membershipId: order.membershipId, amountCents: -share, description: 'Cancelled ' + ref, orderId } });
+              await tx.membership.update({ where: { id: order.membershipId }, data: { balanceCents: { decrement: share } } });
+            }
+          }
+        } else if (order.paymentMethod === 'CARD') {
+          await payments.refund({ paymentRef: order.paymentRef, amountCents: paidRemaining });
+        }
       }
       paymentStatus = 'REFUNDED';
+    }
+    if (order.promoId) {
+      await tx.promotion.updateMany({ where: { id: order.promoId, used: { gt: 0 } }, data: { used: { decrement: 1 } } });
     }
     batchId = await cancelDelivery(tx, orderId);
     await tx.stringJob.deleteMany({ where: { orderId, status: 'RECEIVED' } });
     const updated = await tx.order.update({
       where: { id: orderId },
-      data: { status: 'CANCELLED', paymentStatus, refundedCents: order.paymentStatus === 'PAID' ? order.totalCents : 0, feeCents: 0 }
+      data: { status: 'CANCELLED', paymentStatus, refundedCents: ['PAID', 'PARTIALLY_REFUNDED'].includes(order.paymentStatus) ? order.totalCents : 0, feeCents: 0 }
     });
     await event(tx, orderId, 'Cancelled' + (reason ? ' · ' + reason : ''), actorKind, actorName);
     const refunded = order.paymentStatus === 'PAID';

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useClub } from '../../components/Layouts.jsx';
 import { useClubApi } from '../../clubApi.js';
-import { useApi, Loading, ErrorBox, Empty, StatusPill, Pill, useAction, useToast, Field } from '../../components/ui.jsx';
+import { useApi, Loading, ErrorBox, Empty, StatusPill, Pill, useAction, useToast, Field, LockIcon } from '../../components/ui.jsx';
 import { money, when, titleCase } from '../../format.js';
 
 const CONDITIONS = [
@@ -15,11 +15,18 @@ const RESOLUTIONS = [['REFUND', 'Refund'], ['STORE_CREDIT', 'Store credit'], ['E
 function ReturnDetail({ ret, onDone }) {
   const capi = useClubApi();
   const [condition, setCondition] = useState('RESELLABLE');
-  const [resolution, setResolution] = useState(ret.preferred || 'REFUND');
+  const [resolution, setResolution] = useState(ret.preferred && ret.preferred !== 'NONE' ? ret.preferred : 'REFUND');
   const [note, setNote] = useState('');
   const act = useAction();
   const goods = ret.lines.reduce((s, l) => s + l.qty * l.orderLine.unitCents, 0);
   const open = ['REQUESTED', 'RECEIVED'].includes(ret.status);
+
+  const pickCondition = (k) => {
+    setCondition(k);
+    if (k === 'RESELLABLE' && resolution === 'NONE') {
+      setResolution(ret.preferred && ret.preferred !== 'NONE' ? ret.preferred : 'REFUND');
+    }
+  };
 
   const decide = (approve) => act.run(async () => {
     await capi.post(`/returns/${ret.id}/decide`, approve ? { approve, condition, resolution, note } : { approve, note });
@@ -43,15 +50,35 @@ function ReturnDetail({ ret, onDone }) {
         <>
           {ret.status === 'REQUESTED' && <button className="btn" disabled={act.busy} onClick={receive}>Item received at the pro shop</button>}
           <div className="stack" style={{ gap: 8 }}><h3>Condition on inspection</h3>
-            <div className="grid g2" style={{ gap: 8 }}>{CONDITIONS.map(([k, l, sub]) => <button key={k} className={'choice ' + (condition === k ? 'on' : '')} onClick={() => setCondition(k)}><strong>{l}</strong><span className="sub">{sub}</span></button>)}</div>
+            <div className="grid g2" style={{ gap: 8 }}>{CONDITIONS.map(([k, l, sub]) => <button key={k} className={'choice ' + (condition === k ? 'on' : '')} onClick={() => pickCondition(k)}><strong>{l}</strong><span className="sub">{sub}</span></button>)}</div>
           </div>
           <div className="stack" style={{ gap: 8 }}><h3>Resolution</h3>
-            <div className="chips">{RESOLUTIONS.map(([k, l]) => <button key={k} className={'chip ' + (resolution === k ? 'on' : '')} onClick={() => setResolution(k)}>{l}</button>)}</div>
+            <div className="chips">{RESOLUTIONS.map(([k, l]) => {
+              const locked = condition === 'RESELLABLE' && k === 'NONE';
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  className={'chip ' + (resolution === k ? 'on' : '') + (locked ? ' chip-locked' : '')}
+                  disabled={locked}
+                  title={locked ? 'Locked for resellable items' : undefined}
+                  onClick={() => !locked && setResolution(k)}
+                >
+                  {locked && <LockIcon size={13} />}
+                  {l}
+                </button>
+              );
+            })}</div>
           </div>
           <div className="card pad" style={{ background: 'var(--ink)', color: '#fff', fontSize: 14 }}>
             <span className="small" style={{ color: '#c9ccd3' }}>When you approve</span>
             <div>Stock: {condition === 'RESELLABLE' || condition === 'OPEN_BOX' ? `+${ret.lines.reduce((s, l) => s + l.qty, 0)} back to the pro shop` : 'returned then written off, logged as damaged'}</div>
-            <div>Money: {resolution === 'REFUND' ? `refund about ${money(goods)} + tax to ${titleCase(ret.order.paymentMethod)}` : resolution === 'STORE_CREDIT' ? `about ${money(goods)} + tax as store credit` : resolution === 'EXCHANGE' ? 'nothing moves; ring up the swap on the POS' : 'nothing moves'}</div>
+            <div>Money: {(() => {
+              const ord = ret.order;
+              const discRatio = ord.subtotalCents ? (ord.subtotalCents - ord.discountCents) / ord.subtotalCents : 1;
+              const est = Math.min(Math.max(0, ord.totalCents - ord.refundedCents), Math.round(goods * discRatio));
+              return resolution === 'REFUND' ? `refund about ${money(est)} (+ tax share) to ${titleCase(ord.paymentMethod)}` : resolution === 'STORE_CREDIT' ? `about ${money(est)} (+ tax share) as store credit` : resolution === 'EXCHANGE' ? 'nothing moves; ring up the swap on the POS' : 'nothing moves';
+            })()}</div>
           </div>
           <Field label="Note to the player (optional)"><input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
           <ErrorBox error={act.error} />

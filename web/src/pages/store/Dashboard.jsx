@@ -9,12 +9,15 @@ import { CancelOrderModal, useReorder } from '../../components/OrderActions.jsx'
 import { ClubContact } from '../../components/ClubInfo.jsx';
 import { ProductCard, Gear } from '../../components/Gear.jsx';
 import { money, when, titleCase, setCurrency } from '../../format.js';
+import { useMarketplace } from '../../marketplace.jsx';
 
 const OPEN = ['NEW', 'PICKING', 'READY', 'SHIPPED'];
 
 // The player's home: what needs doing now (collect, track, cancel), what's coming, and things to buy again.
 export default function PlayerDashboard() {
   const { user } = useAuth();
+  const { modules: mods = {} } = useMarketplace();
+  const membersOn = !!mods.members;
   const { loc, openPicker } = useLocation2();
   const { cart, add, count } = useCart();
   const nav = useNavigate();
@@ -36,19 +39,28 @@ export default function PlayerDashboard() {
   const inTransit = open.filter((o) => !ready.includes(o));
   const recent = all.filter((o) => o.status === 'COMPLETED' && o.channel === 'ONLINE').slice(0, 3);
   const returns = all.flatMap((o) => (o.returns || []).map((r) => ({ ...r, order: o }))).filter((r) => ['REQUESTED', 'RECEIVED'].includes(r.status));
-  const members = acct.data.memberships.filter((m) => m.isMember);
+  const members = membersOn ? acct.data.memberships.filter((m) => m.isMember) : [];
+  const currencies = [...new Set(members.map((m) => m.club.currency))];
   const owed = members.reduce((s, m) => s + (m.balanceCents || 0), 0);
-  const credit = members.reduce((s, m) => s + (m.storeCreditCents || 0), 0);
-  const cur = members[0]?.club.currency || 'INR';
+  const creditRows = acct.data.memberships.filter((m) => (m.storeCreditCents || 0) > 0);
+  const credit = creditRows.reduce((s, m) => s + (m.storeCreditCents || 0), 0);
+  const creditCurrencies = [...new Set(creditRows.map((m) => m.club.currency))];
+  const cur = membersOn && owed > 0 ? (currencies[0] || 'INR') : (creditCurrencies[0] || currencies[0] || 'INR');
+  const multiCur = membersOn && owed > 0 ? currencies.length > 1 : creditCurrencies.length > 1;
   const jobs = acct.data.stringJobs;
   const unread = notes.data?.unread || 0;
 
-  const addToCart = (l) => { add(l.clubSlug, l.clubName, { variantId: l.variantId, qty: 1, name: l.name, brand: l.brand, options: l.options, priceCents: l.priceCents }); setNotice(`${l.name} added to your cart.`); };
+  const addToCart = (l) => {
+    const existing = cart.lines.filter((c) => c.clubSlug === l.clubSlug && c.variantId === l.variantId).reduce((s, c) => s + c.qty, 0);
+    if (l.inStock != null && existing >= l.inStock) { setNotice(`You already have all ${l.inStock} available of ${l.name} in your cart.`); return; }
+    add(l.clubSlug, l.clubName, { variantId: l.variantId, qty: 1, maxStock: l.inStock, name: l.name, brand: l.brand, options: l.options, priceCents: l.priceCents });
+    setNotice(`${l.name} added to your cart.`);
+  };
 
   return (
     <>
       <div className="page-head">
-        <div><h1>Hi {user.name?.split(' ')[0] || 'there'}</h1><span className="muted">Your orders, racquets and club accounts in one place.</span></div>
+        <div><h1>Hi {user.name?.split(' ')[0] || 'there'}</h1><span className="muted">{membersOn ? 'Your orders, racquets and club accounts in one place.' : 'Your orders, racquets and favourite clubs in one place.'}</span></div>
         <Link to="/store" className="btn primary">Keep shopping</Link>
       </div>
       {notice && <div className="banner info" role="status">{notice} <Link to="/cart">View cart</Link></div>}
@@ -75,7 +87,7 @@ export default function PlayerDashboard() {
         <Link to="/me/orders?tab=open" className="card pad stat"><span className="muted small">Orders in progress</span><strong>{open.length}</strong></Link>
         <Link to="/me/account" className="card pad stat"><span className="muted small">Racquets being strung</span><strong>{jobs.length}</strong></Link>
         <Link to="/me/orders?tab=returns" className="card pad stat"><span className="muted small">Returns open</span><strong>{returns.length}</strong></Link>
-        <Link to="/me/account?tab=clubs" className="card pad stat"><span className="muted small">{owed > 0 ? 'On your club account' : 'Store credit'}</span><strong>{money(owed > 0 ? owed : credit, cur)}</strong></Link>
+        <Link to="/me/account?tab=clubs" className="card pad stat"><span className="muted small">{membersOn && owed > 0 ? 'On your club account' : 'Store credit'}</span><strong>{multiCur ? `${(membersOn && owed > 0 ? members : creditRows).length} clubs` : money(membersOn && owed > 0 ? owed : credit, cur)}</strong></Link>
       </div>
 
       <div className="grid g2">
@@ -134,7 +146,7 @@ export default function PlayerDashboard() {
         </div>
       </div>
 
-      {members.length > 0 && (
+      {membersOn && members.length > 0 && (
         <section className="card">
           <div className="card-head"><h2>Club accounts</h2><Link to="/me/account?tab=clubs" className="small">Manage</Link></div>
           {members.map((m) => (

@@ -214,7 +214,7 @@ function FailModal({ stop, onClose, onDone }) {
 
 // ---- Earnings -----------------------------------------------------------------------------------------------------
 export function RiderEarnings() {
-  const { active } = useOutletContext();
+  const { active, me } = useOutletContext();
   const { data: d, error } = useApi(active ? '/rider/earnings' : null);
   if (!active) return <Empty>Earnings appear once you’re approved.</Empty>;
   if (error) return <ErrorBox error={error} />;

@@ -6,10 +6,13 @@ import { useApi, Loading, ErrorBox, Empty } from '../../components/ui.jsx';
 import { money, setCurrency } from '../../format.js';
 import { Gear } from '../../components/Gear.jsx';
 import { useLocation2, reachMessage } from '../../location.jsx';
+import { useMarketplace } from '../../marketplace.jsx';
 
 export default function StoreHome() {
   const { slug } = useParams();
   const { memberships } = useAuth();
+  const { modules: mods = {} } = useMarketplace();
+  const membersOn = !!mods.members;
   const [sport, setSport] = useState('');
   const [category, setCategory] = useState('');
   const [q, setQ] = useState('');
@@ -32,9 +35,9 @@ export default function StoreHome() {
           <h1>{club.name} pro shop</h1>
           <span style={{ color: '#c9ccd3' }}>Free pickup at the desk · same-day delivery nearby{data.stringingPriceCents ? ` · stringing ${money(data.stringingPriceCents)}` : ''}</span>
         </div>
-        {member?.isMember
+        {membersOn && (member?.isMember
           ? <span className="pill" style={{ background: 'var(--accent)', color: 'var(--ink)', fontSize: 14, padding: '8px 14px' }}>Member {member.memberNo} · charge to account available</span>
-          : <Link to="/me/account" className="btn accent">Link your membership</Link>}
+          : <Link to="/me/account" className="btn accent">Link your membership</Link>)}
       </section>
       {status && !status.accepting && <div className="banner"><strong>{club.name} has paused online orders.</strong> {status.pauseNote || 'Please check back soon.'}</div>}
       {status?.accepting && status.closedToday && <div className="banner info">Closed today{status.closedNote ? ` (${status.closedNote})` : ''}: no same-day delivery. Pickup orders are ready next time the club opens.</div>}

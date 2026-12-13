@@ -1,0 +1,1 @@
+ALTER TABLE "club"."Club" ADD COLUMN IF NOT EXISTS "upiQrUrl" TEXT;
