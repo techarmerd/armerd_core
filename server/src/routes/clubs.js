@@ -10,7 +10,7 @@ import { requireAuth, roles, venueOverrides } from '../lib/auth.js';
 import { audit } from '../lib/audit.js';
 import { payments } from '../lib/payments.js';
 import { getClubModules, requireModule } from '../lib/features.js';
-import { ALLOWED_SPORTS, ensureClubCategories, slugifyCategory } from '../lib/taxonomy.js';
+import { ALLOWED_SPORTS, ensureClubCategories, isClubCategoriesEnsured, clearClubCategoryCache, slugifyCategory } from '../lib/taxonomy.js';
 import { TIMEZONE, DELIVERY_FEE, ensureStringingService } from '../lib/clubBootstrap.js';
 import { saveClubUpiQr, deleteClubUpiQr, saveVenueUpiQr, deleteVenueUpiQr, removeFile } from '../lib/storage.js';
 import { encrypt, decrypt } from '../lib/secrets.js';
@@ -45,7 +45,6 @@ clubsPublic.post('/', requireAuth, async (req, res) => {
       timezone: TIMEZONE[body.country] || 'UTC', shipFeeCents: DELIVERY_FEE[body.country] ?? 0,
       postcode: body.postcode, lat: geo?.lat ?? null, lng: geo?.lng ?? null
     } });
-    await tx.location.create({ data: { clubId: c.id, name: 'Pro shop', isDefault: true } });
     await tx.clubStaff.create({ data: { clubId: c.id, userId: req.user.id, role: 'OWNER' } });
     await ensureClubCategories(tx, c.id, body.sports);
     await ensureStringingService(tx, c.id, market.currency);
@@ -69,23 +68,22 @@ clubsPublic.get('/templates', async (req, res) => {
 // ---- Routes scoped to /api/clubs/:clubId (clubAccess already ran) ----
 export const clubScoped = Router({ mergeParams: true });
 
-export async function onboardingChecklist(clubId, existingClub = null) {
-  const [club, products, staff, venues, members, mods] = await Promise.all([
+export async function onboardingChecklist(clubId, existingClub = null, opts = {}) {
+  const mods = await getClubModules();
+  const [club, products, venues, members] = await Promise.all([
     existingClub ? Promise.resolve(existingClub) : prisma.club.findUnique({ where: { id: clubId } }),
     prisma.product.count({ where: { clubId, archived: false, NOT: { category: 'Service' } } }),
-    prisma.clubStaff.count({ where: { clubId } }),
-    prisma.venue.count({ where: { clubId } }),
-    prisma.membership.count({ where: { clubId, isMember: true } }),
-    getClubModules()
+    opts.venueCount != null ? Promise.resolve(opts.venueCount) : prisma.venue.count({ where: { clubId } }),
+    mods.members ? prisma.membership.count({ where: { clubId, isMember: true } }) : Promise.resolve(0)
   ]);
   return [
     { key: 'details', label: 'Club details', done: true, required: true },
     { key: 'sports', label: mods.locations ? 'Sports & locations' : 'Sports', done: club.sports.length > 0, required: true },
-    { key: 'location', label: 'Club location (pincode)', done: club.lat != null && !!club.postcode, required: true, detail: club.lat != null ? club.postcode : 'Add your pincode under Team & settings' },
+    { key: 'location', label: 'Club location (pincode)', done: club.lat != null && !!club.postcode, required: true, detail: club.lat != null ? club.postcode : 'Set venue coordinates under Team & settings' },
     // Online payments aren't live yet, so there's nothing to connect; this becomes required when they are.
     { key: 'payments', label: 'Payments & payouts', done: !!club.stripeAccountId, required: config.payments !== 'off', detail: config.payments === 'off' ? 'Not needed until online payments open' : undefined },
     { key: 'inventory', label: 'Import inventory', done: products > 0, required: true, detail: products + ' products' },
-    { key: 'staff', label: 'Add venues', done: venues > 0 || staff > 1, required: false, detail: venues > 0 ? `${venues} ${venues === 1 ? 'venue' : 'venues'}` : staff + ' people' },
+    { key: 'staff', label: 'Add venues', done: venues > 0, required: false, detail: `${venues} ${venues === 1 ? 'venue' : 'venues'}` },
     ...(mods.members ? [{ key: 'members', label: 'Import members', done: members > 0, required: false, detail: members + ' members' }] : [])
   ];
 }
@@ -93,17 +91,16 @@ export async function onboardingChecklist(clubId, existingClub = null) {
 clubScoped.get('/', async (req, res) => {
   const owner = req.staff?.role === 'OWNER';
   const staffLocId = !owner && req.venue?.locationId ? req.venue.locationId : null;
-  const [locations, venueCount, checklist, mods] = await Promise.all([
+  const venueRowsPromise = prisma.venue.findMany({ where: { clubId: req.club.id }, select: { locationId: true } });
+  const [locations, venueRows, checklist] = await Promise.all([
     prisma.location.findMany({ where: { clubId: req.club.id }, orderBy: [{ isDefault: 'desc' }, { name: 'asc' }] }),
-    owner ? prisma.venue.count({ where: { clubId: req.club.id } }) : Promise.resolve(0),
-    owner ? onboardingChecklist(req.club.id, req.club) : Promise.resolve([]),
-    getClubModules()
+    venueRowsPromise,
+    owner ? venueRowsPromise.then((vr) => onboardingChecklist(req.club.id, req.club, { venueCount: vr.length })) : Promise.resolve([])
   ]);
+  const venueLocIds = new Set(venueRows.map((v) => v.locationId).filter(Boolean));
   const visibleLocations = staffLocId
     ? locations.filter((l) => l.id === staffLocId)
-    : (mods.locations || venueCount > 0)
-      ? locations
-      : locations.slice(0, 1);
+    : locations.filter((l) => venueLocIds.has(l.id));
   const effective = !owner && req.venue ? venueOverrides(req.club, req.venue) : req.club;
   res.json({
     ...effective,
@@ -148,7 +145,10 @@ clubScoped.patch('/settings', roles('OWNER'), async (req, res) => {
   const data = parse(settingsSchema, req.body);
   await resolveSettingsGeo(data, req.club, req.club.country);
   const club = await prisma.club.update({ where: { id: req.club.id }, data });
-  if (data.sports) await ensureClubCategories(prisma, club.id, club.sports);
+  if (data.sports) {
+    clearClubCategoryCache(club.id);
+    await ensureClubCategories(prisma, club.id, club.sports);
+  }
   await audit(req, { clubId: club.id, action: 'club.settings', data });
   res.json(club);
 });
@@ -427,6 +427,12 @@ clubScoped.patch('/venues/:venueId/settings', roles('OWNER'), async (req, res) =
       }
     }
     if (data.sports) await ensureClubCategories(tx, req.club.id, data.sports);
+    if (req.club.lat == null && v.lat != null && v.lng != null) {
+      await tx.club.update({
+        where: { id: req.club.id },
+        data: { lat: v.lat, lng: v.lng, ...(v.postcode && !req.club.postcode && { postcode: v.postcode }) }
+      });
+    }
     return v;
   });
 
@@ -517,19 +523,35 @@ clubScoped.delete('/venues/:venueId', roles('OWNER'), async (req, res) => {
 });
 
 clubScoped.get('/categories', async (req, res) => {
-  await ensureClubCategories(prisma, req.club.id, req.club.sports || ALLOWED_SPORTS);
+  const sports = req.club.sports || ALLOWED_SPORTS;
+  if (!isClubCategoriesEnsured(req.club.id, sports)) {
+    await ensureClubCategories(prisma, req.club.id, sports);
+  }
   const where = { clubId: req.club.id };
   if (req.query.sport) where.sport = String(req.query.sport);
   if (req.query.active !== 'all') where.active = true;
-  const rows = await prisma.clubCategory.findMany({
-    where,
-    include: {
-      template: true,
-      _count: { select: { products: { where: { archived: false } } } }
-    },
-    orderBy: [{ sport: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }]
-  });
-  res.json(rows.map(({ _count, ...c }) => ({ ...c, productCount: _count.products })));
+  let [rows, counts] = await Promise.all([
+    prisma.clubCategory.findMany({
+      where,
+      include: { template: true },
+      orderBy: [{ sport: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }]
+    }),
+    prisma.product.groupBy({
+      by: ['clubCategoryId'],
+      where: { clubId: req.club.id, archived: false, clubCategoryId: { not: null } },
+      _count: { _all: true }
+    })
+  ]);
+  if (rows.length === 0 && !req.query.sport) {
+    await ensureClubCategories(prisma, req.club.id, sports);
+    rows = await prisma.clubCategory.findMany({
+      where,
+      include: { template: true },
+      orderBy: [{ sport: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }]
+    });
+  }
+  const countByCat = Object.fromEntries(counts.map((c) => [c.clubCategoryId, c._count._all]));
+  res.json(rows.map((c) => ({ ...c, productCount: countByCat[c.id] || 0 })));
 });
 
 clubScoped.post('/categories', roles('OWNER', 'STAFF'), async (req, res) => {

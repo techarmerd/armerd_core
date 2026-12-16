@@ -15,6 +15,7 @@ export default function ProductForm() {
   const { club, base } = useClub();
   const { modules: mods = {} } = useMarketplace();
   const locationsOn = !!mods.locations;
+  const hasOwnerVenues = club.role === 'OWNER' && (club.locations?.length || 0) >= 1;
   const hasMultiVenues = club.role === 'OWNER' && (club.locations?.length || 0) > 1;
   const capi = useClubApi();
   const nav = useNavigate();
@@ -161,7 +162,7 @@ export default function ProductForm() {
             <div className="card-head">
               <h2>Variants</h2>
               <div className="row" style={{ gap: 10 }}>
-                {isNew && hasMultiVenues && (
+                {isNew && hasOwnerVenues && (
                   <label className="row small" style={{ gap: 6 }}>Opening venue
                     <select className="input" style={{ width: 'auto', minHeight: 34 }} value={openLocId || defLocId} onChange={(e) => setOpenLocId(e.target.value)}>
                       {club.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}

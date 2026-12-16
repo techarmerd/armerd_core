@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { post } from '../../api.js';
+import { downloadPdf, post } from '../../api.js';
 import { useApi, Loading, ErrorBox, StatusPill, useAction, Field } from '../../components/ui.jsx';
 import { money, when } from '../../format.js';
 
@@ -26,8 +26,21 @@ export default function VendorPortal() {
                 <span className="mono small muted">{data.number} · {when(data.createdAt)}</span>
                 <h1 style={{ fontSize: 26 }}>{data.club.name}</h1>
                 <span className="muted small">{data.club.city}</span>
+                {data.vendor && (
+                  <span className="muted small">
+                    To: <strong>{data.vendor.name}</strong>
+                    {data.vendor.contactName ? ` · Contact: ${data.vendor.contactName}` : ''}
+                    {data.vendor.gstNo ? ` · GST No.: ${data.vendor.gstNo}` : ''}
+                    {data.vendor.address ? ` · ${data.vendor.address}` : ''}
+                  </span>
+                )}
               </div>
-              <StatusPill status={data.status} />
+              <div className="stack" style={{ gap: 6, alignItems: 'flex-end' }}>
+                <StatusPill status={data.status} />
+                <button type="button" className="btn small" disabled={act.busy} onClick={() => act.run(() => downloadPdf(`/vendor/${token}/pdf`, `${data.number}.pdf`))}>
+                  Download PO PDF
+                </button>
+              </div>
             </div>
             {data.note && <div className="banner info">Note from the club: {data.note}</div>}
             <div className="card pad">

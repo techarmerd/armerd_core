@@ -593,6 +593,9 @@ model Vendor {
   clubId         String
   club           Club            @relation(fields: [clubId], references: [id])
   name           String
+  contactName    String?
+  gstNo          String?
+  address        String?
   email          String?
   phone          String?
   createdAt      DateTime        @default(now())

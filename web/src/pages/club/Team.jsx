@@ -1,15 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useClub } from '../../components/Layouts.jsx';
 import { useClubApi } from '../../clubApi.js';
-import { useMarketplace } from '../../marketplace.jsx';
 import { useApi, Loading, ErrorBox, Pill, Empty, useAction, useToast, Field } from '../../components/ui.jsx';
 import UpiQrField from '../../components/UpiQrField.jsx';
 import { SPORTS, toCents, when, titleCase, currencySymbol } from '../../format.js';
 
 export default function Team() {
-  const { club, reloadClub } = useClub();
-  const { modules: mods = {} } = useMarketplace();
-  const locationsOn = !!mods.locations;
+  const { club, base, reloadClub } = useClub();
   const capi = useClubApi();
   const canManage = club.role === 'OWNER'; // this page is admin-only (see OwnerOnly in App.jsx)
   const venues = useApi(canManage ? `/clubs/${club.id}/venues` : null);
@@ -21,34 +19,46 @@ export default function Team() {
   const [editForm, setEditForm] = useState({ name: '', location: '' });
   const [settingsTarget, setSettingsTarget] = useState('');
   const buildSettings = (targetId, list = venues.data || []) => {
-    const v = targetId ? list.find((x) => x.id === targetId) : null;
-    if (v) {
+    const v = targetId ? list.find((x) => x.id === targetId) : list[0];
+    if (!v) {
       return {
-        name: v.name,
-        location: v.location || '',
-        city: v.city || '',
-        sports: v.sports?.length ? v.sports : club.sports,
-        tax: ((v.taxRateBps ?? club.taxRateBps) / 100).toFixed(2),
-        returnWindowDays: v.returnWindowDays ?? club.returnWindowDays,
-        ship: (((v.shipFeeCents ?? club.shipFeeCents) || 0) / 100).toFixed(2),
-        addressLine: v.addressLine || '',
-        postcode: v.postcode || '',
-        lat: v.lat ?? null,
-        lng: v.lng ?? null,
-        phone: v.phone || '',
-        hours: v.hours || ''
+        name: '', location: '', city: club.city || '', sports: club.sports,
+        tax: (club.taxRateBps / 100).toFixed(2), returnWindowDays: club.returnWindowDays, ship: (club.shipFeeCents / 100).toFixed(2),
+        addressLine: '', postcode: '', lat: null, lng: null, phone: '', hours: ''
       };
     }
     return {
-      name: club.name, location: '', city: club.city || '', sports: club.sports,
-      tax: (club.taxRateBps / 100).toFixed(2), returnWindowDays: club.returnWindowDays, ship: (club.shipFeeCents / 100).toFixed(2),
-      addressLine: club.addressLine || '', postcode: club.postcode || '', lat: club.lat ?? null, lng: club.lng ?? null, phone: club.phone || '', hours: club.hours || ''
+      name: v.name,
+      location: v.location || '',
+      city: v.city || '',
+      sports: v.sports?.length ? v.sports : club.sports,
+      tax: ((v.taxRateBps ?? club.taxRateBps) / 100).toFixed(2),
+      returnWindowDays: v.returnWindowDays ?? club.returnWindowDays,
+      ship: (((v.shipFeeCents ?? club.shipFeeCents) || 0) / 100).toFixed(2),
+      addressLine: v.addressLine || '',
+      postcode: v.postcode || '',
+      lat: v.lat ?? null,
+      lng: v.lng ?? null,
+      phone: v.phone || '',
+      hours: v.hours || ''
     };
   };
   const [settings, setSettings] = useState(() => buildSettings('', []));
-  const [location, setLocation] = useState('');
   const act = useAction();
   const [toast, showToast] = useToast();
+
+  useEffect(() => {
+    const list = venues.data || [];
+    if (!list.length) {
+      if (settingsTarget) setSettingsTarget('');
+      return;
+    }
+    if (!settingsTarget || !list.some((x) => x.id === settingsTarget)) {
+      setSettingsTarget(list[0].id);
+      setSettings(buildSettings(list[0].id, list));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [venues.data]);
 
   const copyText = async (label, value) => {
     if (!value) return;
@@ -97,9 +107,11 @@ export default function Team() {
   const removeVenue = (v) => act.run(async () => {
     if (!window.confirm(`Remove ${v.name} (${v.loginEmail})? Staff using these credentials will no longer be able to sign in.`)) return;
     await capi.del(`/venues/${v.id}`);
+    const rest = (venues.data || []).filter((x) => x.id !== v.id);
     if (settingsTarget === v.id) {
-      setSettingsTarget('');
-      setSettings(buildSettings('', venueList.filter((x) => x.id !== v.id)));
+      const nextId = rest[0]?.id || '';
+      setSettingsTarget(nextId);
+      setSettings(buildSettings(nextId, rest));
     }
     showToast('Venue removed');
     await Promise.all([venues.reload(), reloadClub()]);
@@ -108,72 +120,41 @@ export default function Team() {
     setSettingsTarget(nextId);
     setSettings(buildSettings(nextId));
   };
-  const selectedVenue = settingsTarget ? (venues.data || []).find((v) => v.id === settingsTarget) || null : null;
+  const venueList = venues.data || [];
+  const activeTarget = settingsTarget && venueList.some((v) => v.id === settingsTarget)
+    ? settingsTarget
+    : (venueList[0]?.id || '');
+  const selectedVenue = activeTarget ? venueList.find((v) => v.id === activeTarget) || null : null;
   const saveSettings = () => act.run(async () => {
-    const baseRef = selectedVenue || club;
+    if (!selectedVenue) return;
     const payload = {
       name: settings.name,
-      ...(selectedVenue && settings.location.trim().length >= 2 && { location: settings.location.trim() }),
+      ...(settings.location.trim().length >= 2 && { location: settings.location.trim() }),
       city: settings.city.trim() || null,
       sports: settings.sports,
-      ...(settings.postcode.trim() && settings.postcode.trim() !== (baseRef.postcode || '') && { postcode: settings.postcode.trim() }),
-      ...(settings.lat != null && (settings.lat !== baseRef.lat || settings.lng !== baseRef.lng) && { lat: settings.lat, lng: settings.lng }),
+      ...(settings.postcode.trim() && settings.postcode.trim() !== (selectedVenue.postcode || '') && { postcode: settings.postcode.trim() }),
+      ...(settings.lat != null && (settings.lat !== selectedVenue.lat || settings.lng !== selectedVenue.lng) && { lat: settings.lat, lng: settings.lng }),
       addressLine: settings.addressLine.trim() || null, phone: settings.phone.trim() || null, hours: settings.hours.trim() || null,
       taxRateBps: Math.round(Number(settings.tax) * 100), returnWindowDays: Number(settings.returnWindowDays), shipFeeCents: toCents(settings.ship)
     };
-    if (selectedVenue) {
-      const updated = await capi.patch(`/venues/${selectedVenue.id}/settings`, payload);
-      showToast('Venue settings saved');
-      await Promise.all([venues.reload(), reloadClub()]);
-      setSettings(buildSettings(updated.id, [updated]));
-    } else {
-      await capi.patch('/settings', payload);
-      showToast('Settings saved'); reloadClub();
-    }
-  });
-  const addLocation = () => act.run(async () => {
-    const names = location.split(',').map((s) => s.trim()).filter(Boolean);
-    if (!names.length) return;
-    await capi.post('/locations', names.length > 1 ? { names } : { name: names[0] });
-    setLocation('');
-    showToast(names.length > 1 ? 'Locations added' : 'Location added');
-    reloadClub();
-  });
-  const setDefaultLocation = (id) => act.run(async () => {
-    await capi.patch(`/locations/${id}/default`, {});
-    showToast('Default location updated');
-    reloadClub();
-  });
-  const removeLocation = (l) => act.run(async () => {
-    await capi.del(`/locations/${l.id}`);
-    showToast('Location removed');
-    reloadClub();
+    const updated = await capi.patch(`/venues/${selectedVenue.id}/settings`, payload);
+    showToast('Venue settings saved');
+    await Promise.all([venues.reload(), reloadClub()]);
+    setSettings(buildSettings(updated.id, [updated]));
   });
   const uploadUpiQr = (dataUrl) => act.run(async () => {
-    if (selectedVenue) {
-      await capi.post(`/venues/${selectedVenue.id}/upi-qr`, { dataUrl });
-      showToast('Venue UPI scanner saved');
-      await venues.reload();
-    } else {
-      await capi.post('/upi-qr', { dataUrl });
-      showToast('UPI scanner saved');
-      reloadClub();
-    }
+    if (!selectedVenue) return;
+    await capi.post(`/venues/${selectedVenue.id}/upi-qr`, { dataUrl });
+    showToast('Venue UPI scanner saved');
+    await venues.reload();
   });
   const removeUpiQr = () => act.run(async () => {
-    if (selectedVenue) {
-      await capi.del(`/venues/${selectedVenue.id}/upi-qr`);
-      showToast('Venue UPI scanner removed');
-      await venues.reload();
-    } else {
-      await capi.del('/upi-qr');
-      showToast('UPI scanner removed');
-      reloadClub();
-    }
+    if (!selectedVenue) return;
+    await capi.del(`/venues/${selectedVenue.id}/upi-qr`);
+    showToast('Venue UPI scanner removed');
+    await venues.reload();
   });
   const toggleSport = (s) => setSettings((x) => ({ ...x, sports: x.sports.includes(s) ? x.sports.filter((y) => y !== s) : [...x.sports, s] }));
-
-  const venueList = venues.data || [];
 
   return (
     <>
@@ -326,90 +307,57 @@ export default function Team() {
         </div>
         <section className="card pad stack">
           <div className="spread" style={{ flexWrap: 'wrap', gap: 10 }}>
-            <h2>Store settings</h2>
+            <h2>Venue store settings</h2>
             {venueList.length > 0 && (
               <select
-                aria-label="Select store or venue to configure"
+                aria-label="Select venue to configure"
                 style={{ minHeight: 38, padding: '6px 12px', borderRadius: 10, border: '1px solid #d5d1c6', background: '#fff' }}
-                value={settingsTarget}
+                value={activeTarget}
                 onChange={(e) => selectSettingsTarget(e.target.value)}
               >
-                <option value="">Main club · {club.name}</option>
                 {venueList.map((v) => <option key={v.id} value={v.id}>{v.name} · {v.location}</option>)}
               </select>
             )}
           </div>
-          {selectedVenue && (
-            <div className="banner info">
-              Editing details and specifications for <strong>{selectedVenue.name}</strong>. Saved details appear in this venue’s staff account.
-            </div>
-          )}
-          <div className="grid g2" style={{ gap: 12 }}>
-            <Field label={selectedVenue ? 'Venue name' : 'Club name'}><input value={settings.name} onChange={(e) => setSettings({ ...settings, name: e.target.value })} /></Field>
-            {selectedVenue && <Field label="Location"><input value={settings.location} onChange={(e) => setSettings({ ...settings, location: e.target.value })} /></Field>}
-            <Field label="City"><input value={settings.city} onChange={(e) => setSettings({ ...settings, city: e.target.value })} /></Field>
-            <Field label="Sales tax %"><input inputMode="decimal" value={settings.tax} onChange={(e) => setSettings({ ...settings, tax: e.target.value })} /></Field>
-            <Field label="Return window (days)"><input type="number" min="0" value={settings.returnWindowDays} onChange={(e) => setSettings({ ...settings, returnWindowDays: e.target.value })} /></Field>
-            <Field label={`Flat shipping fee (${currencySymbol(club.currency)})`}><input inputMode="decimal" value={settings.ship} onChange={(e) => setSettings({ ...settings, ship: e.target.value })} /></Field>
-            <div className="stack" style={{ gap: 6 }}>
-              <span className="small">{settings.lat != null ? <>Location set: <span className="mono">{settings.lat.toFixed(5)}, {settings.lng.toFixed(5)}</span> · <a href={`https://www.google.com/maps?q=${settings.lat},${settings.lng}`} target="_blank" rel="noreferrer">check on the map</a></> : <strong>Location not set yet.</strong>}</span>
-              <button type="button" className="btn small" style={{ alignSelf: 'flex-start' }} onClick={() => { if (!navigator.geolocation) { alert('This device can’t share its location.'); return; } navigator.geolocation.getCurrentPosition((p) => setSettings((x) => ({ ...x, lat: p.coords.latitude, lng: p.coords.longitude })), () => alert('Location is blocked. Allow it for this site and try again.'), { enableHighAccuracy: true, timeout: 15000 }); }}>Use this device’s location</button>
-              <span className="small muted">Do this on a phone or tablet while you’re at the {selectedVenue ? 'venue' : 'club'}, then Save.</span>
-            </div>
-            <Field label="Street address" hint="Players see this when they collect an order"><input value={settings.addressLine} onChange={(e) => setSettings({ ...settings, addressLine: e.target.value })} /></Field>
-            <Field label="Shop phone"><input type="tel" value={settings.phone} onChange={(e) => setSettings({ ...settings, phone: e.target.value })} /></Field>
-            <Field label="Opening hours" hint="One line per day range, e.g. Mon–Fri 9:00–20:00"><textarea rows={3} value={settings.hours} onChange={(e) => setSettings({ ...settings, hours: e.target.value })} /></Field>
-          </div>
-          <div className="field">Sports<div className="chips">{SPORTS.map((s) => <button key={s} type="button" className={'chip ' + (settings.sports.includes(s) ? 'on' : '')} aria-pressed={settings.sports.includes(s)} onClick={() => toggleSport(s)}>{s}</button>)}</div></div>
-          <button className="btn primary" style={{ alignSelf: 'flex-start' }} disabled={!canManage || act.busy} onClick={saveSettings}>{selectedVenue ? 'Save venue settings' : 'Save settings'}</button>
-          <UpiQrField
-            url={selectedVenue ? selectedVenue.upiQrUrl : club.upiQrUrl}
-            canEdit={canManage}
-            busy={act.busy}
-            onUpload={uploadUpiQr}
-            onRemove={removeUpiQr}
-          />
-          {!selectedVenue && locationsOn && (
-            <>
-              <h3>Stock locations</h3>
-              {club.locations.map((l) => (
-                <div key={l.id} className="kv">
-                  <span>{l.name}</span>
-                  <span className="row" style={{ gap: 8 }}>
-                    {l.isDefault
-                      ? <span className="muted small">Default · online orders ship from here</span>
-                      : canManage && (
-                        <>
-                          <button type="button" className="btn small" disabled={act.busy} onClick={() => setDefaultLocation(l.id)}>Make default</button>
-                          <button type="button" className="btn small danger" disabled={act.busy} onClick={() => removeLocation(l)}>Remove</button>
-                        </>
-                      )}
-                  </span>
-                </div>
-              ))}
-              {canManage && (
-                <div className="row">
-                  <input
-                    className="input"
-                    style={{ width: 280 }}
-                    aria-label="New location name"
-                    placeholder="e.g. Court 2, Annex store"
-                    value={location}
-                    onChange={(e) => setLocation(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && location.trim().length >= 2 && (e.preventDefault(), addLocation())}
-                  />
-                  <button type="button" className="btn" disabled={act.busy || location.split(',').map((s) => s.trim()).filter(Boolean).every((s) => s.length < 2)} onClick={addLocation}>Add location</button>
-                </div>
-              )}
-            </>
-          )}
-          {!selectedVenue ? (
-            <>
-              <h3>Payouts</h3>
-              <div className="kv"><span>Payout account</span><span>{club.stripeAccountId ? <Pill tone="blue">Connected</Pill> : <Pill tone="warn">Not connected</Pill>}</span></div>
-            </>
+          {!venues.data ? <Loading /> : !selectedVenue ? (
+            <Empty>
+              No venues added yet. Add a venue under <strong>Add venues</strong> on the left first — stores, stock, and settings belong to each venue (not the admin account).
+            </Empty>
           ) : (
-            <span className="muted small">Stock locations and Payouts are managed under Main club settings.</span>
+            <>
+              <div className="banner info">
+                Editing details and specifications for <strong>{selectedVenue.name}</strong>. Saved details appear in this venue’s staff account.
+              </div>
+              <div className="grid g2" style={{ gap: 12 }}>
+                <Field label="Venue name"><input value={settings.name} onChange={(e) => setSettings({ ...settings, name: e.target.value })} /></Field>
+                <Field label="Location"><input value={settings.location} onChange={(e) => setSettings({ ...settings, location: e.target.value })} /></Field>
+                <Field label="City"><input value={settings.city} onChange={(e) => setSettings({ ...settings, city: e.target.value })} /></Field>
+                <Field label="Sales tax %"><input inputMode="decimal" value={settings.tax} onChange={(e) => setSettings({ ...settings, tax: e.target.value })} /></Field>
+                <Field label="Return window (days)"><input type="number" min="0" value={settings.returnWindowDays} onChange={(e) => setSettings({ ...settings, returnWindowDays: e.target.value })} /></Field>
+                <Field label={`Flat shipping fee (${currencySymbol(club.currency)})`}><input inputMode="decimal" value={settings.ship} onChange={(e) => setSettings({ ...settings, ship: e.target.value })} /></Field>
+                <div className="stack" style={{ gap: 6 }}>
+                  <span className="small">{settings.lat != null ? <>Location set: <span className="mono">{settings.lat.toFixed(5)}, {settings.lng.toFixed(5)}</span> · <a href={`https://www.google.com/maps?q=${settings.lat},${settings.lng}`} target="_blank" rel="noreferrer">check on the map</a></> : <strong>Location not set yet.</strong>}</span>
+                  <button type="button" className="btn small" style={{ alignSelf: 'flex-start' }} onClick={() => { if (!navigator.geolocation) { alert('This device can’t share its location.'); return; } navigator.geolocation.getCurrentPosition((p) => setSettings((x) => ({ ...x, lat: p.coords.latitude, lng: p.coords.longitude })), () => alert('Location is blocked. Allow it for this site and try again.'), { enableHighAccuracy: true, timeout: 15000 }); }}>Use this device’s location</button>
+                  <span className="small muted">Do this on a phone or tablet while you’re at the venue, then Save.</span>
+                </div>
+                <Field label="Street address" hint="Players see this when they collect an order"><input value={settings.addressLine} onChange={(e) => setSettings({ ...settings, addressLine: e.target.value })} /></Field>
+                <Field label="Shop phone"><input type="tel" value={settings.phone} onChange={(e) => setSettings({ ...settings, phone: e.target.value })} /></Field>
+                <Field label="Opening hours" hint="One line per day range, e.g. Mon–Fri 9:00–20:00"><textarea rows={3} value={settings.hours} onChange={(e) => setSettings({ ...settings, hours: e.target.value })} /></Field>
+              </div>
+              <div className="field">Sports<div className="chips">{SPORTS.map((s) => <button key={s} type="button" className={'chip ' + (settings.sports.includes(s) ? 'on' : '')} aria-pressed={settings.sports.includes(s)} onClick={() => toggleSport(s)}>{s}</button>)}</div></div>
+              <button className="btn primary" style={{ alignSelf: 'flex-start' }} disabled={!canManage || act.busy} onClick={saveSettings}>Save venue settings</button>
+              <UpiQrField
+                url={selectedVenue.upiQrUrl}
+                canEdit={canManage}
+                busy={act.busy}
+                onUpload={uploadUpiQr}
+                onRemove={removeUpiQr}
+              />
+              <div className="spread small muted" style={{ paddingTop: 4 }}>
+                <span>Payout account</span>
+                <Link to={base + '/payouts'}>{club.stripeAccountId ? <Pill tone="blue">Connected</Pill> : <Pill tone="warn">Not connected</Pill>}</Link>
+              </div>
+            </>
           )}
         </section>
       </div>

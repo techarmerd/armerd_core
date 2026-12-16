@@ -2,11 +2,21 @@ import { prisma } from './db.js';
 import { badRequest, forbidden } from './http.js';
 import { getClubModules } from './features.js';
 
+export async function venueLocationIds(clubId, db = prisma) {
+  const rows = await db.venue.findMany({
+    where: { clubId, locationId: { not: null } },
+    select: { locationId: true },
+    orderBy: { createdAt: 'asc' }
+  });
+  return [...new Set(rows.map((r) => r.locationId).filter(Boolean))];
+}
+
 // Current stock for a set of variants: { [variantId]: { total, byLocation: { [locationId]: qty } } }
 export async function stockFor(clubId, variantIds, db = prisma, locationId = null) {
   const where = { clubId };
   if (variantIds) where.variantId = { in: variantIds };
-  if (locationId) where.locationId = String(locationId);
+  if (Array.isArray(locationId)) where.locationId = { in: locationId.map(String) };
+  else if (locationId) where.locationId = String(locationId);
   const rows = await db.stockMovement.groupBy({ by: ['variantId', 'locationId'], where, _sum: { qty: true } });
   const out = {};
   for (const r of rows) {
@@ -26,7 +36,11 @@ export async function openOnlineQty(clubId, db = prisma, locationId = null) {
         clubId,
         channel: 'ONLINE',
         status: { in: ['NEW', 'PICKING', 'READY'] },
-        ...(locationId ? { locationId: String(locationId) } : {})
+        ...(Array.isArray(locationId)
+          ? { locationId: { in: locationId.map(String) } }
+          : locationId
+            ? { locationId: String(locationId) }
+            : {})
       }
     },
     _sum: { qty: true }
@@ -35,9 +49,10 @@ export async function openOnlineQty(clubId, db = prisma, locationId = null) {
 }
 
 export async function defaultLocationId(clubId, db = prisma) {
-  const loc = (await db.location.findFirst({ where: { clubId, isDefault: true } }))
+  const loc = (await db.location.findFirst({ where: { clubId, venues: { some: {} } }, orderBy: [{ isDefault: 'desc' }, { name: 'asc' }] }))
+    || (await db.location.findFirst({ where: { clubId, isDefault: true } }))
     || (await db.location.findFirst({ where: { clubId } }));
-  if (!loc) throw new Error('Club has no stock location');
+  if (!loc) throw badRequest('Add a venue under Team & settings before adding stock or making sales.');
   return loc.id;
 }
 
@@ -69,11 +84,11 @@ export async function requireClubLocation(clubId, locationId, db = prisma, locke
 // pickup order deliberately sourced from a back location because the front desk is short).
 export async function bestLocationId(clubId, needed, db = prisma) {
   const variantIds = Object.keys(needed);
-  const [locations, stock] = await Promise.all([
-    db.location.findMany({ where: { clubId } }),
-    stockFor(clubId, variantIds, db)
-  ]);
-  if (!locations.length) throw new Error('Club has no stock location');
+  const allLocations = await db.location.findMany({ where: { clubId }, include: { _count: { select: { venues: true } } } });
+  const venueLocations = allLocations.filter((l) => l._count.venues > 0);
+  const locations = venueLocations.length ? venueLocations : allLocations;
+  if (!locations.length) throw badRequest('Add a venue under Team & settings before fulfilling orders.');
+  const stock = await stockFor(clubId, variantIds, db);
   let best = locations[0];
   let bestScore = -Infinity;
   for (const loc of locations) {

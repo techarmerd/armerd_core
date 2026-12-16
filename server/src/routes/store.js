@@ -16,6 +16,7 @@ import { activeAutomaticPromos, productSale, bestPromotion, promoLabel } from '.
 import { listOrders } from './player.js';
 import { cancelability, playerInclude, playerOrder } from '../lib/orders.js';
 import { getClubModules } from '../lib/features.js';
+import { categoryWhere } from '../lib/taxonomy.js';
 
 // Player levels, in the order the shop shows them. Stored per product as attributes.level.
 const LEVELS = ['Beginner', 'Intermediate', 'Advanced', 'Pro', 'All levels'];
@@ -113,7 +114,7 @@ store.get('/products', async (req, res) => {
     const sameDay = distanceMi != null && distanceMi <= club.deliveryRadiusMi;
     const where = { clubId: club.id, archived: false, sellOnline: true, NOT: { category: 'Service' } };
     if (sport) where.sport = String(sport);
-    if (category) where.category = String(category);
+    if (category) where.AND = [...(where.AND || []), categoryWhere(category)];
     if (q) where.OR = [{ name: { contains: String(q), mode: 'insensitive' } }, { model: { contains: String(q), mode: 'insensitive' } }, { brand: { contains: String(q), mode: 'insensitive' } }];
     const rows = await prisma.product.findMany({ where, include: { variants: true, images: { orderBy: { position: 'asc' }, take: 1 } } });
     const stock = await stockFor(club.id);

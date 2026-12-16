@@ -7,6 +7,7 @@ import { audit } from '../lib/audit.js';
 import { move, requireClubLocation } from '../lib/stock.js';
 import { notify } from '../lib/notify.js';
 import { poNo } from '../lib/money.js';
+import { buildPurchaseOrderPdf } from '../lib/poPdf.js';
 
 // ================= Club-scoped purchasing: /api/clubs/:clubId/... =================
 // Reordering low stock from a vendor: draft -> sent -> (vendor) confirmed -> shipped -> received.
@@ -26,19 +27,42 @@ function logEvent(db, purchaseOrderId, message, actorKind = 'STAFF', actorName =
 }
 
 // ---------- Vendors ----------
+const vendorSchema = z.object({
+  name: z.string().trim().min(2, 'Enter a vendor name').max(100),
+  contactName: z.string().trim().max(100).optional().or(z.literal('')),
+  gstNo: z.string().trim().toUpperCase().max(30).optional().or(z.literal('')),
+  address: z.string().trim().max(300).optional().or(z.literal('')),
+  email: z.string().trim().email('Enter a valid email').optional().or(z.literal('')),
+  phone: z.string().trim().max(30).optional().or(z.literal(''))
+});
+
+const vendorFields = (b) => ({
+  name: b.name,
+  contactName: b.contactName || null,
+  gstNo: b.gstNo || null,
+  address: b.address || null,
+  email: b.email || null,
+  phone: b.phone || null
+});
+
 r.get('/vendors', manage, async (req, res) => {
   res.json(await prisma.vendor.findMany({ where: { clubId: req.club.id }, orderBy: { name: 'asc' } }));
 });
 
 r.post('/vendors', manage, async (req, res) => {
-  const body = parse(z.object({
-    name: z.string().trim().min(2, 'Enter a vendor name'),
-    email: z.string().trim().email('Enter a valid email').optional().or(z.literal('')),
-    phone: z.string().trim().optional()
-  }), req.body);
-  const vendor = await prisma.vendor.create({ data: { clubId: req.club.id, name: body.name, email: body.email || null, phone: body.phone || null } });
+  const body = parse(vendorSchema, req.body);
+  const vendor = await prisma.vendor.create({ data: { clubId: req.club.id, ...vendorFields(body) } });
   await audit(req, { clubId: req.club.id, action: 'vendor.created', target: vendor.name });
   res.status(201).json(vendor);
+});
+
+r.patch('/vendors/:id', manage, async (req, res) => {
+  const body = parse(vendorSchema, req.body);
+  const existing = await prisma.vendor.findFirst({ where: { id: req.params.id, clubId: req.club.id } });
+  if (!existing) throw notFound('Vendor not found');
+  const vendor = await prisma.vendor.update({ where: { id: existing.id }, data: vendorFields(body) });
+  await audit(req, { clubId: req.club.id, action: 'vendor.updated', target: vendor.name });
+  res.json(vendor);
 });
 
 // ---------- Purchase orders ----------
@@ -53,6 +77,16 @@ r.get('/purchase-orders/:id', manage, async (req, res) => {
   const po = await prisma.purchaseOrder.findFirst({ where: { id: req.params.id, clubId: req.club.id }, include: poInclude });
   if (!po) throw notFound('Purchase order not found');
   res.json(present(po));
+});
+
+r.get('/purchase-orders/:id/pdf', manage, async (req, res) => {
+  const po = await prisma.purchaseOrder.findFirst({ where: { id: req.params.id, clubId: req.club.id }, include: poInclude });
+  if (!po) throw notFound('Purchase order not found');
+  const num = poNo(po.seq);
+  const pdf = buildPurchaseOrderPdf({ ...po, number: num, club: req.club });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${num}.pdf"`);
+  res.send(pdf);
 });
 
 const createSchema = z.object({

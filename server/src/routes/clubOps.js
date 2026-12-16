@@ -146,15 +146,16 @@ r.get('/payouts/orders', ownerOnly, async (req, res) => {
 });
 
 r.get('/payouts', ownerOnly, async (req, res) => {
-  const S = await getSettings();
+  await getSettings();
   const start = weekStart(), prev = new Date(start.getFullYear(), start.getMonth(), start.getDate() - 7);
-  const [thisWeek, lastWeek, payouts, disputes] = await Promise.all([
+  const [thisWeek, lastWeek, payouts, disputes, commission] = await Promise.all([
     computePeriod(req.club.id, start, new Date(Date.now() + 1000)),
     computePeriod(req.club.id, prev, start),
     prisma.payout.findMany({ where: { clubId: req.club.id }, orderBy: { periodEnd: 'desc' }, take: 24 }),
-    prisma.dispute.findMany({ where: { clubId: req.club.id }, orderBy: { createdAt: 'desc' }, take: 20 })
+    prisma.dispute.findMany({ where: { clubId: req.club.id }, orderBy: { createdAt: 'desc' }, take: 20 }),
+    commissionFor(req.club)
   ]);
-  res.json({ currency: req.club.currency, commission: await commissionFor(req.club), payoutsHeld: req.club.payoutsHeld, connected: !!req.club.stripeAccountId, thisWeek, lastWeek, weekStart: start, payouts, disputes });
+  res.json({ currency: req.club.currency, commission, payoutsHeld: req.club.payoutsHeld, connected: !!req.club.stripeAccountId, thisWeek, lastWeek, weekStart: start, payouts, disputes });
 });
 
 // ================= The till: refunds and cash-up =================
@@ -170,14 +171,16 @@ r.post('/orders/:id/refund', requireModule('orders'), staff, async (req, res) =>
 
 async function tillFor(club, day) {
   const { start, end } = dayRangeUtc(club.timezone, day);
-  const sales = await prisma.order.findMany({ where: { clubId: club.id, channel: 'POS', status: { not: 'CANCELLED' }, createdAt: { gte: start, lt: end } }, select: { paymentMethod: true, totalCents: true, payments: true } });
+  const [sales, refunded] = await Promise.all([
+    prisma.order.findMany({ where: { clubId: club.id, channel: 'POS', status: { not: 'CANCELLED' }, createdAt: { gte: start, lt: end } }, select: { paymentMethod: true, totalCents: true, payments: true } }),
+    prisma.order.findMany({ where: { clubId: club.id, channel: 'POS', refundedCents: { gt: 0 }, refundLog: { not: Prisma.DbNull } }, select: { refundLog: true } })
+  ]);
   let cash = 0, card = 0, upi = 0, account = 0;
   for (const o of sales) {
     const parts = Array.isArray(o.payments) && o.payments.length ? o.payments : [{ method: o.paymentMethod, cents: o.totalCents }];
     for (const p of parts) { if (p.method === 'CASH') cash += p.cents; else if (p.method === 'CARD') card += p.cents; else if (p.method === 'UPI') upi += p.cents; else if (p.method === 'ACCOUNT') account += p.cents; }
   }
   // refunds handed back today (the refund happened today even if the sale was earlier)
-  const refunded = await prisma.order.findMany({ where: { clubId: club.id, channel: 'POS', refundedCents: { gt: 0 }, refundLog: { not: Prisma.DbNull } }, select: { refundLog: true } });
   let cashOut = 0, cardOut = 0, upiOut = 0;
   for (const o of refunded) for (const e of o.refundLog || []) { const at = new Date(e.at); if (at >= start && at < end) { cashOut += e.cashCents || 0; cardOut += e.cardCents || 0; upiOut += e.upiCents || 0; } }
   return { cashSales: cash, cardSales: card, upiSales: upi, accountSales: account, cashRefunds: cashOut, cardRefunds: cardOut, upiRefunds: upiOut, expectedCashCents: cash - cashOut, cardCents: card - cardOut, upiCents: upi - upiOut, orders: sales.length };

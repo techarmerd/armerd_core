@@ -56,9 +56,19 @@ export function requireAdmin(req, _res, next) {
 export async function clubAccess(req, _res, next) {
   if (!req.user) throw new HttpError(401, 'Sign in to continue');
   const clubId = req.params.clubId;
-  const [club, staff] = await Promise.all([
+  const [club, staff, venue] = await Promise.all([
     prisma.club.findUnique({ where: { id: clubId } }),
-    prisma.clubStaff.findUnique({ where: { clubId_userId: { clubId, userId: req.user.id } } })
+    prisma.clubStaff.findUnique({ where: { clubId_userId: { clubId, userId: req.user.id } } }),
+    prisma.venue.findUnique({
+      where: { clubId_userId: { clubId, userId: req.user.id } },
+      select: {
+        id: true, name: true, location: true, locationId: true,
+        city: true, postcode: true, lat: true, lng: true,
+        addressLine: true, phone: true, hours: true,
+        taxRateBps: true, returnWindowDays: true, shipFeeCents: true,
+        sports: true, upiQrUrl: true
+      }
+    })
   ]);
   if (!club) throw new HttpError(404, 'Club not found');
   req.club = club;
@@ -66,20 +76,7 @@ export async function clubAccess(req, _res, next) {
   if (staff) {
     req.staff = staff;
     req.actorKind = 'STAFF';
-    if (staff.role === 'STAFF') {
-      req.venue = await prisma.venue.findUnique({
-        where: { clubId_userId: { clubId, userId: req.user.id } },
-        select: {
-          id: true, name: true, location: true, locationId: true,
-          city: true, postcode: true, lat: true, lng: true,
-          addressLine: true, phone: true, hours: true,
-          taxRateBps: true, returnWindowDays: true, shipFeeCents: true,
-          sports: true, upiQrUrl: true
-        }
-      });
-    } else {
-      req.venue = null;
-    }
+    req.venue = staff.role === 'STAFF' ? venue : null;
     return next();
   }
   if (req.user.isAdmin) {

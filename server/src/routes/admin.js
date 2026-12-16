@@ -171,7 +171,6 @@ r.post('/clubs', needs('clubs'), async (req, res) => {
       status: b.status, currency: market.currency, taxRateBps: market.taxBps, deliveryRadiusMi: market.deliveryRadiusMi, returnWindowDays: S.defaultReturnWindowDays,
       timezone: TIMEZONE[market.code] || 'UTC', shipFeeCents: DELIVERY_FEE[market.code] ?? 0
     } });
-    await tx.location.create({ data: { clubId: c.id, name: 'Pro shop', isDefault: true } });
     await tx.clubStaff.create({ data: { clubId: c.id, userId: owner.id, role: 'OWNER' } });
     await ensureClubCategories(tx, c.id, b.sports);
     await ensureStringingService(tx, c.id, market.currency);

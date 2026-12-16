@@ -1,21 +1,53 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '../api.js';
+import { cachedGet, peekCachedGet } from '../api.js';
 
-// Loads a GET endpoint and exposes reload(). Pass null as path to skip.
+const pathBase = (p) => (p ? String(p).split('?')[0] : '');
+
+// Loads a GET endpoint, serves cached data immediately while revalidating in the background, and exposes reload(). Pass null as path to skip.
 export function useApi(path) {
-  const [state, setState] = useState({ data: null, error: null, loading: !!path });
-  const load = useCallback(async () => {
+  const initial = path ? peekCachedGet(path) : undefined;
+  const hasInitial = initial !== undefined;
+  const [state, setState] = useState({ data: hasInitial ? initial : null, error: null, loading: !!path && !hasInitial });
+  const reqIdRef = useRef(0);
+  const prevPathRef = useRef(path);
+
+  const load = useCallback(async ({ force = false, silent = false } = {}) => {
     if (!path) return;
-    setState((s) => ({ ...s, loading: true, error: null }));
+    const reqId = ++reqIdRef.current;
+    const cached = force ? undefined : peekCachedGet(path);
+    if (!silent && cached === undefined) {
+      setState((s) => ({ ...s, loading: true, error: null }));
+    }
     try {
-      const data = await api(path);
-      setState({ data, error: null, loading: false });
+      const data = await cachedGet(path, { force });
+      if (reqId === reqIdRef.current) setState({ data, error: null, loading: false });
     } catch (e) {
-      setState({ data: null, error: e.message, loading: false });
+      if (reqId === reqIdRef.current) {
+        setState((s) => ({ data: cached !== undefined ? cached : s.data, error: e.message, loading: false }));
+      }
     }
   }, [path]);
-  useEffect(() => { load(); }, [load]);
-  return { ...state, reload: load, setData: (d) => setState((s) => ({ ...s, data: typeof d === 'function' ? d(s.data) : d })) };
+
+  useEffect(() => {
+    if (!path) {
+      prevPathRef.current = path;
+      setState({ data: null, error: null, loading: false });
+      return () => { reqIdRef.current += 1; };
+    }
+    const cached = peekCachedGet(path);
+    const baseChanged = pathBase(prevPathRef.current) !== pathBase(path);
+    prevPathRef.current = path;
+    if (cached !== undefined) {
+      setState({ data: cached, error: null, loading: false });
+      load({ silent: true });
+    } else {
+      if (baseChanged) setState({ data: null, error: null, loading: true });
+      load();
+    }
+    return () => { reqIdRef.current += 1; };
+  }, [path, load]);
+
+  return { ...state, reload: () => load({ force: true }), setData: (d) => setState((s) => ({ ...s, data: typeof d === 'function' ? d(s.data) : d })) };
 }
 
 // Wraps an async action with busy + error state.
@@ -126,20 +158,21 @@ export function orderSteps(order) {
   return order.flow.map((f, i) => ({ label: f.label, state: i < idx ? 'done' : i === idx ? (order.status === 'COMPLETED' ? 'done' : 'now') : '' }));
 }
 
-// Minimal CSV parser (handles quoted fields and commas inside quotes).
+// Minimal CSV parser (handles quoted fields, UTF-8 BOM, and commas inside quotes).
 export function parseCSV(text) {
+  const clean = String(text || '').replace(/^\uFEFF/, '');
   const rows = [];
   let row = [], field = '', q = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
+  for (let i = 0; i < clean.length; i++) {
+    const c = clean[i];
     if (q) {
-      if (c === '"' && text[i + 1] === '"') { field += '"'; i++; }
+      if (c === '"' && clean[i + 1] === '"') { field += '"'; i++; }
       else if (c === '"') q = false;
       else field += c;
     } else if (c === '"') q = true;
     else if (c === ',') { row.push(field); field = ''; }
     else if (c === '\n' || c === '\r') {
-      if (c === '\r' && text[i + 1] === '\n') i++;
+      if (c === '\r' && clean[i + 1] === '\n') i++;
       row.push(field); field = '';
       if (row.some((x) => x.trim() !== '')) rows.push(row);
       row = [];

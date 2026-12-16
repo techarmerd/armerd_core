@@ -115,7 +115,7 @@ h3 { font-size: 16px; font-weight: 600; font-family: var(--body); letter-spacing
 .btn.block { width: 100%; }
 .linkbtn { background: none; border: 0; padding: 0; color: var(--blue); font: inherit; cursor: pointer; text-decoration: underline; }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-2); }
-.field input, .field select, .field textarea, .input { min-height: 42px; border: 1px solid #d5d1c6; border-radius: 10px; padding: 8px 12px; font: inherit; font-size: 15px; color: var(--ink); background: #fff; width: 100%; }
+.field input, .field select, .field textarea, .input { min-height: 42px; border: 1px solid #d5d1c6; border-radius: 10px; padding: 8px 12px; font: inherit; font-size: 15px; color: var(--ink); background: #fff; width: 100%; min-width: 0; max-width: 100%; }
 .field textarea { min-height: 80px; resize: vertical; }
 .check { display: flex; align-items: center; gap: 10px; font-size: 14px; min-height: 36px; }
 .check input { width: 18px; height: 18px; }
@@ -142,7 +142,7 @@ table.t { width: 100%; border-collapse: collapse; font-size: 14px; }
 .listrow { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; padding: 12px 16px; border: 0; border-bottom: 1px solid var(--line-soft); background: #fff; font: inherit; text-align: left; cursor: pointer; color: var(--ink); }
 .listrow:hover { background: #faf9f5; }
 .listrow.on { background: #f4f7de; }
-.kv { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); font-size: 14px; }
+.kv { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); font-size: 14px; flex-wrap: wrap; }
 
 .pill { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; white-space: nowrap; background: var(--line-soft); color: var(--ink-2); }
 .pill.dark { background: var(--ink); color: #fff; }
@@ -159,9 +159,12 @@ table.t { width: 100%; border-collapse: collapse; font-size: 14px; }
 .empty { padding: 32px 20px; text-align: center; color: var(--muted); font-size: 14px; }
 .error { padding: 10px 14px; border-radius: 10px; background: var(--warn-soft); color: var(--warn-ink); font-size: 14px; }
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 12px 18px; border-radius: 12px; font-size: 14px; z-index: 50; }
-dialog.modal { border: 0; border-radius: 16px; padding: 0; width: min(520px, 94vw); box-shadow: 0 20px 60px rgba(21, 23, 28, .25); }
+dialog.modal { border: 0; border-radius: 16px; padding: 0; width: min(620px, 94vw); max-width: 94vw; max-height: 90dvh; overflow-x: hidden; overflow-y: auto; box-shadow: 0 20px 60px rgba(21, 23, 28, .25); }
 dialog.modal::backdrop { background: rgba(21, 23, 28, .45); }
-.modal-body { padding: 22px; display: flex; flex-direction: column; gap: 14px; }
+.modal-body { padding: 22px; display: flex; flex-direction: column; gap: 14px; width: 100%; min-width: 0; }
+.modal-body > *, .modal-body .grid > *, .modal-body .row > *, .modal-body .field { min-width: 0; max-width: 100%; }
+.modal-body > .spread > h2 { min-width: 0; overflow-wrap: anywhere; }
+.modal-body > .stack { min-width: 0 !important; width: 100%; }
 
 /* Auth */
 
@@ -180,8 +183,8 @@ dialog.modal::backdrop { background: rgba(21, 23, 28, .45); }
 
 /* Kanban */
 .board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; align-items: start; }
-.col { background: #eceae3; border-radius: 14px; padding: 10px; display: flex; flex-direction: column; gap: 10px; min-height: 200px; }
-.job { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.col { background: #eceae3; border-radius: 14px; padding: 10px; display: flex; flex-direction: column; gap: 10px; min-height: 200px; min-width: 0; }
+.job { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 1000px) { .board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .board { grid-template-columns: minmax(0, 1fr); } }
 
@@ -341,7 +344,7 @@ dialog.modal::backdrop { background: rgba(21, 23, 28, .45); }
 [data-sport="Cycling"] { --sc: #0f766e; }
 
 /* Catalogue picker */
-.catrow { display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-bottom: 1px solid var(--line-soft); }
+.catrow { display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-bottom: 1px solid var(--line-soft); flex-wrap: wrap; }
 .catrow:hover { background: #faf9f5; }
 .cat-thumb { position: relative; flex: 0 0 52px; height: 52px; border-radius: 10px; background: color-mix(in srgb, var(--sc, #999) 18%, #fff); }
 .cat-thumb .gear { position: absolute; inset: 4px; width: calc(100% - 8px); height: calc(100% - 8px); }
@@ -465,9 +468,11 @@ dialog.modal::backdrop { background: rgba(21, 23, 28, .45); }
 .locked-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(255, 255, 255, .45); }
 .locked-badge { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 16px 22px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 8px 24px rgba(21, 23, 28, .08); max-width: 340px; }
 .locked-icon { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 999px; background: var(--line-soft); color: var(--ink); }
-.receipt { max-width: 380px; margin: 24px auto; background: #fff; padding: 24px; border: 1px solid var(--line); border-radius: 12px; font-family: var(--mono); font-size: 13px; }
+.receipt { max-width: 380px; width: 100%; margin: 24px auto; background: #fff; padding: 24px; border: 1px solid var(--line); border-radius: 12px; font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
 .receipt h1 { font-size: 18px; text-align: center; }
 .receipt .rl { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
+.receipt .rl > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.receipt .rl > :last-child { flex-shrink: 0; white-space: nowrap; }
 .receipt hr { border: 0; border-top: 1px dashed #999; margin: 10px 0; }
 @media print { .shell > .side, .receipt-actions { display: none !important; } .receipt { border: 0; margin: 0; max-width: none; } }
 
@@ -587,9 +592,8 @@ dialog.modal::backdrop { background: rgba(21, 23, 28, .45); }
   .kpi .value { font-size: 24px; overflow-wrap: anywhere; }
   .pickup-code { font-size: 32px; letter-spacing: .08em; }
   .club-bell-panel { position: fixed; left: 4vw; right: 4vw; top: 64px; width: auto; max-height: 75dvh; overflow-y: auto; }
-  dialog.modal { width: min(560px, 95vw); max-height: 90dvh; overflow-y: auto; }
+  dialog.modal { width: 95vw; }
   .modal-body { padding: 16px; }
-  .modal-body > .stack { min-width: 0 !important; width: 100%; }
   .filters-row > input.input, .filters-row > select, .page-head .row > input.input, .spread .row > input.input { width: 100% !important; max-width: 100%; }
   .card-head { flex-wrap: wrap; }
   .hero { padding: 20px; }

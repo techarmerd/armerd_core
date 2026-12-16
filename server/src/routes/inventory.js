@@ -4,8 +4,8 @@ import { prisma } from '../lib/db.js';
 import { parse, badRequest, notFound } from '../lib/http.js';
 import { roles, isOwner, staffVenueLocationId } from '../lib/auth.js';
 import { audit } from '../lib/audit.js';
-import { stockFor, openOnlineQty, defaultLocationId, requireClubLocation, move, withStock } from '../lib/stock.js';
-import { ALLOWED_SPORTS, resolveProductLinks, ensureClubCategories } from '../lib/taxonomy.js';
+import { stockFor, openOnlineQty, venueLocationIds, requireClubLocation, move, withStock } from '../lib/stock.js';
+import { ALLOWED_SPORTS, categoryWhere, resolveProductLinks, ensureClubCategories } from '../lib/taxonomy.js';
 import { getClubModules } from '../lib/features.js';
 
 const r = Router({ mergeParams: true });
@@ -27,7 +27,7 @@ r.get('/products', async (req, res) => {
   const where = { clubId: req.club.id, archived: false };
   if (service !== '1') where.NOT = { category: 'Service' };
   if (sport) where.sport = String(sport);
-  if (category) where.category = String(category);
+  if (category) where.AND = [...(where.AND || []), categoryWhere(category)];
   if (channel === 'pos') where.sellPos = true;
   if (channel === 'online') where.sellOnline = true;
   if (q) {
@@ -38,13 +38,19 @@ r.get('/products', async (req, res) => {
       { variants: { some: { OR: [{ sku: { contains: String(q), mode: 'insensitive' } }, { barcode: String(q) }] } } }
     ];
   }
-  const products = await prisma.product.findMany({
-    where,
-    include: { variants: true, clubCategory: true, images: { orderBy: { position: 'asc' }, take: 1 } },
-    orderBy: { name: 'asc' }
-  });
-  const stock = await stockFor(req.club.id, undefined, prisma, locId);
-  const open = await openOnlineQty(req.club.id, prisma, locId);
+  const [vLocs, products] = await Promise.all([
+    locId ? Promise.resolve(null) : venueLocationIds(req.club.id),
+    prisma.product.findMany({
+      where,
+      include: { variants: true, clubCategory: true, images: { orderBy: { position: 'asc' }, take: 1 } },
+      orderBy: { name: 'asc' }
+    })
+  ]);
+  const effectiveLoc = locId || (vLocs?.length ? vLocs : null);
+  const [stock, open] = await Promise.all([
+    stockFor(req.club.id, undefined, prisma, effectiveLoc),
+    openOnlineQty(req.club.id, prisma, effectiveLoc)
+  ]);
   let out = products.map((p) => {
     const variants = p.variants.map((v) => hideCost(req, { ...withStock(v, stock), openOnline: open[v.id] || 0 }));
     const goods = variants.filter((v) => !v.isService);
@@ -62,14 +68,26 @@ r.get('/products', async (req, res) => {
 });
 
 r.get('/products/:id', async (req, res) => {
-  const p = await prisma.product.findFirst({ where: { id: req.params.id, clubId: req.club.id }, include: { variants: true, template: true, clubCategory: true, catalogItem: { select: { id: true, brand: true, name: true, category: true } }, images: { orderBy: { position: 'asc' } } } });
-  if (!p) throw notFound('Product not found');
   const locId = scopedLocId(req);
-  const stock = await stockFor(req.club.id, p.variants.map((v) => v.id), prisma, locId);
-  const movements = await prisma.stockMovement.findMany({
-    where: { variantId: { in: p.variants.map((v) => v.id) }, ...(locId ? { locationId: locId } : {}) }, orderBy: { createdAt: 'desc' }, take: 25,
-    include: { variant: { select: { sku: true } }, location: { select: { name: true } } }
-  });
+  const [p, vLocs] = await Promise.all([
+    prisma.product.findFirst({ where: { id: req.params.id, clubId: req.club.id }, include: { variants: true, template: true, clubCategory: true, catalogItem: { select: { id: true, brand: true, name: true, category: true } }, images: { orderBy: { position: 'asc' } } } }),
+    locId ? Promise.resolve(null) : venueLocationIds(req.club.id)
+  ]);
+  if (!p) throw notFound('Product not found');
+  const effectiveLoc = locId || (vLocs?.length ? vLocs : null);
+  const variantIds = p.variants.map((v) => v.id);
+  const [stock, movements] = await Promise.all([
+    stockFor(req.club.id, variantIds, prisma, effectiveLoc),
+    prisma.stockMovement.findMany({
+      where: {
+        variantId: { in: variantIds },
+        ...(Array.isArray(effectiveLoc) ? { locationId: { in: effectiveLoc } } : effectiveLoc ? { locationId: effectiveLoc } : {})
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 25,
+      include: { variant: { select: { sku: true } }, location: { select: { name: true } } }
+    })
+  ]);
   res.json({ ...p, variants: p.variants.map((v) => hideCost(req, withStock(v, stock))), movements });
 });
 
@@ -159,7 +177,10 @@ const productSchema = z.object({
 
 r.post('/products', manage, async (req, res) => {
   const body = parse(productSchema, req.body);
-  const locationId = await requireClubLocation(req.club.id, body.locationId, prisma, staffVenueLocationId(req));
+  const hasOpeningStock = body.variants.some((v) => (v.initialStock || 0) > 0);
+  const locationId = hasOpeningStock
+    ? await requireClubLocation(req.club.id, body.locationId, prisma, staffVenueLocationId(req))
+    : null;
   const product = await prisma.$transaction(async (tx) => {
     const { variants: rawVariants, locationId: _loc, ...fields } = body;
     const links = await resolveProductLinks(tx, req.club.id, fields);
@@ -185,7 +206,10 @@ r.patch('/products/:id', manage, async (req, res) => {
   const body = parse(productSchema.partial(), req.body);
   const existing = await prisma.product.findFirst({ where: { id: req.params.id, clubId: req.club.id } });
   if (!existing) throw notFound('Product not found');
-  const locationId = await requireClubLocation(req.club.id, body.locationId, prisma, staffVenueLocationId(req));
+  const hasNewStock = (body.variants || []).some((v) => !v.id && (v.initialStock || 0) > 0);
+  const locationId = hasNewStock
+    ? await requireClubLocation(req.club.id, body.locationId, prisma, staffVenueLocationId(req))
+    : null;
   await prisma.$transaction(async (tx) => {
     const { variants, locationId: _loc, ...fields } = body;
     const links =
@@ -304,7 +328,10 @@ r.post('/catalog/:itemId/add', manage, async (req, res) => {
     taken.add(sku);
     return sku;
   };
-  const locationId = await requireClubLocation(req.club.id, body.locationId, prisma, staffVenueLocationId(req));
+  const hasOpeningStock = body.variants.some((v) => v.qty > 0);
+  const locationId = hasOpeningStock
+    ? await requireClubLocation(req.club.id, body.locationId, prisma, staffVenueLocationId(req))
+    : null;
   const product = await prisma.$transaction(async (tx) => {
     const links = await resolveProductLinks(tx, req.club.id, { sport: item.sport, category: item.category, templateId: item.templateId });
     const p = await tx.product.create({ data: {
@@ -354,44 +381,74 @@ const importRow = z.object({
   option1: z.string().trim().optional(),
   option2Name: z.string().trim().optional(),
   option2: z.string().trim().optional(),
+  location: z.string().trim().optional(),
   price: z.coerce.number().min(0),
   cost: z.coerce.number().min(0).optional(),
   qty: z.coerce.number().int().min(0).default(0)
 });
 
 r.post('/products/import', ownerOnly, async (req, res) => {
-  const { rows } = parse(z.object({ rows: z.array(importRow).min(1).max(5000) }), req.body);
-  const locationId = await defaultLocationId(req.club.id);
+  const { locationId: requestedLocId, rows } = parse(z.object({
+    locationId: z.string().optional(),
+    rows: z.array(importRow).min(1).max(5000)
+  }), req.body);
+  const needsDefaultLoc = rows.some((r) => (r.qty || 0) > 0 && !r.location);
+  const targetLocationId = needsDefaultLoc
+    ? await requireClubLocation(req.club.id, requestedLocId, prisma, staffVenueLocationId(req))
+    : null;
+  const clubLocations = await prisma.location.findMany({ where: { clubId: req.club.id }, select: { id: true, name: true } });
+  const locByName = new Map(clubLocations.map((l) => [l.name.trim().toLowerCase(), l.id]));
   const groups = new Map();
   for (const row of rows) {
+    if (row.location && !locByName.has(row.location.toLowerCase())) {
+      throw badRequest(`Unknown venue/location "${row.location}" in CSV. Match a valid venue name or choose one in step 2.`);
+    }
     const key = (row.brand + '|' + row.name).toLowerCase();
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(row);
   }
-  const existingSkus = new Set((await prisma.variant.findMany({ where: { clubId: req.club.id }, select: { sku: true } })).map((v) => v.sku));
+  const [existingVariants, existingProducts] = await Promise.all([
+    prisma.variant.findMany({ where: { clubId: req.club.id }, select: { sku: true } }),
+    prisma.product.findMany({ where: { clubId: req.club.id, archived: false }, select: { id: true, brand: true, name: true } })
+  ]);
+  const existingSkus = new Set(existingVariants.map((v) => v.sku));
+  const productByKey = new Map(existingProducts.map((p) => [((p.brand || '') + '|' + p.name).toLowerCase(), p.id]));
+  const importedSports = new Set();
   let created = 0, variants = 0, skipped = 0;
   await prisma.$transaction(async (tx) => {
-    for (const group of groups.values()) {
+    for (const [key, group] of groups.entries()) {
       const first = group[0];
       const fresh = group.filter((g) => !existingSkus.has(g.sku) && existingSkus.add(g.sku));
       skipped += group.length - fresh.length;
       if (!fresh.length) continue;
-      const links = await resolveProductLinks(tx, req.club.id, { sport: first.sport, category: first.category });
-      const p = await tx.product.create({ data: { clubId: req.club.id, name: first.name, model: first.name, brand: first.brand || null, sport: first.sport, category: first.category, ...links } });
-      created++;
+      let productId = productByKey.get(key);
+      if (!productId) {
+        const links = await resolveProductLinks(tx, req.club.id, { sport: first.sport, category: first.category });
+        const p = await tx.product.create({ data: { clubId: req.club.id, name: first.name, model: first.name, brand: first.brand || null, sport: first.sport, category: first.category, ...links } });
+        productId = p.id;
+        productByKey.set(key, productId);
+        created++;
+      }
+      if (ALLOWED_SPORTS.includes(first.sport)) importedSports.add(first.sport);
       for (const g of fresh) {
         const options = {};
         if (g.option1Name && g.option1) options[g.option1Name.toLowerCase()] = g.option1;
         if (g.option2Name && g.option2) options[g.option2Name.toLowerCase()] = g.option2;
         const v = await tx.variant.create({
-          data: { clubId: req.club.id, productId: p.id, sku: g.sku, barcode: g.barcode || null, options, priceCents: Math.round(g.price * 100), costCents: g.cost != null ? Math.round(g.cost * 100) : null }
+          data: { clubId: req.club.id, productId, sku: g.sku, barcode: g.barcode || null, options, priceCents: Math.round(g.price * 100), costCents: g.cost != null ? Math.round(g.cost * 100) : null }
         });
         variants++;
-        if (g.qty) await move(tx, { clubId: req.club.id, variantId: v.id, locationId, qty: g.qty, reason: 'RECEIVE', ref: 'Import', userId: req.user.id });
+        const destLocId = g.location ? locByName.get(g.location.toLowerCase()) : targetLocationId;
+        if (g.qty) await move(tx, { clubId: req.club.id, variantId: v.id, locationId: destLocId, qty: g.qty, reason: 'RECEIVE', ref: 'Import', userId: req.user.id });
       }
     }
+    const newSports = [...importedSports].filter((s) => !req.club.sports?.includes(s));
+    if (newSports.length) {
+      await tx.club.update({ where: { id: req.club.id }, data: { sports: [...(req.club.sports || []), ...newSports] } });
+      await ensureClubCategories(tx, req.club.id, newSports);
+    }
   }, { timeout: 120000 });
-  await audit(req, { clubId: req.club.id, action: 'inventory.imported', data: { created, variants, skipped } });
+  await audit(req, { clubId: req.club.id, action: 'inventory.imported', data: { created, variants, skipped, locationId: targetLocationId } });
   res.json({ created, variants, skipped });
 });
 

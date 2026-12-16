@@ -9,7 +9,7 @@ const KEY = 'marketplaceOpen', TARGET = 'marketplaceTargetClubs';
 let cache = null, at = 0;
 
 export async function getMarketplace() {
-  if (cache && Date.now() - at < 5000) return cache;
+  if (cache && Date.now() - at < 30000) return cache;
   const rows = await prisma.platformSetting.findMany({ where: { key: { in: [KEY, TARGET] } } });
   const v = Object.fromEntries(rows.map((r) => [r.key, r.value]));
   cache = { open: typeof v[KEY] === 'boolean' ? v[KEY] : (!config.prod || config.demoMode), targetClubs: Number(v[TARGET]) > 0 ? Number(v[TARGET]) : 25 };

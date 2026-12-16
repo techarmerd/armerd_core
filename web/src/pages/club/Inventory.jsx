@@ -72,6 +72,11 @@ export default function Inventory() {
         </div>
       </div>
       <ErrorBox error={error} />
+      {isOwner && locs.length === 0 && (
+        <div className="banner">
+          No venues added yet. <Link to={base + '/team'}>Add a venue under Team &amp; settings</Link> before adding stock.
+        </div>
+      )}
       {!data ? <Loading /> : (
         <div className="card table-wrap">
           {data.length === 0 && <Empty>No products match. <Link to={base + '/inventory/catalog'}>Add items from the Armerd catalogue</Link> {isOwner && <>or <Link to={base + '/inventory/import'}>import your stock sheet</Link> </>}to get started.</Empty>}
@@ -84,7 +89,7 @@ export default function Inventory() {
                   <th className="num">Variants</th>
                   {showVenueCols
                     ? <>{locs.map((l) => <th key={l.id} className="num">{l.name}</th>)}<th className="num">Total stock</th></>
-                    : <th className="num">{selectedLoc ? selectedLoc.name : 'In stock'}</th>}
+                    : <th className="num">{selectedLoc ? selectedLoc.name : (isOwner && locs.length === 1 ? locs[0].name : 'In stock')}</th>}
                   <th className="num">In open orders</th>
                   <th className="num">Price</th>
                   <th>Channels</th>

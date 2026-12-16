@@ -30,7 +30,7 @@ function normalize(raw) {
 }
 
 export async function getClubModules() {
-  if (cache && Date.now() - at < 5000) return cache;
+  if (cache && Date.now() - at < 30000) return cache;
   const row = await prisma.platformSetting.findUnique({ where: { key: KEY } });
   cache = normalize(row?.value);
   at = Date.now();

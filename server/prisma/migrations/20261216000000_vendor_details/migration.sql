@@ -1,0 +1,5 @@
+-- AlterTable
+ALTER TABLE "club"."Vendor"
+  ADD COLUMN IF NOT EXISTS "contactName" TEXT,
+  ADD COLUMN IF NOT EXISTS "gstNo" TEXT,
+  ADD COLUMN IF NOT EXISTS "address" TEXT;

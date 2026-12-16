@@ -5,8 +5,8 @@ import { parse, notFound, badRequest } from '../lib/http.js';
 import { requireModule } from '../lib/features.js';
 import { roles, isOwner, staffVenueLocationId } from '../lib/auth.js';
 import { audit } from '../lib/audit.js';
-import { stockFor } from '../lib/stock.js';
-import { presentOrder, orderInclude } from '../lib/orders.js';
+import { stockFor, venueLocationIds } from '../lib/stock.js';
+import { presentOrder } from '../lib/orders.js';
 
 const r = Router({ mergeParams: true });
 const manage = roles('OWNER', 'STAFF');
@@ -19,8 +19,10 @@ r.get('/members', membersOnly, async (req, res) => {
   const q = String(req.query.q || '').trim();
   const where = { clubId: req.club.id, isMember: true };
   if (q) where.OR = [{ name: { contains: q, mode: 'insensitive' } }, { memberNo: { contains: q, mode: 'insensitive' } }, { email: { contains: q, mode: 'insensitive' } }];
-  const members = await prisma.membership.findMany({ where, orderBy: [{ balanceCents: 'desc' }, { name: 'asc' }], take: 300, include: { user: { select: { id: true } } } });
-  const totals = await prisma.membership.aggregate({ where: { clubId: req.club.id, isMember: true }, _sum: { balanceCents: true }, _count: { _all: true } });
+  const [members, totals] = await Promise.all([
+    prisma.membership.findMany({ where, orderBy: [{ balanceCents: 'desc' }, { name: 'asc' }], take: 300, include: { user: { select: { id: true } } } }),
+    prisma.membership.aggregate({ where: { clubId: req.club.id, isMember: true }, _sum: { balanceCents: true }, _count: { _all: true } })
+  ]);
   res.json({ members, owedCents: totals._sum.balanceCents || 0, count: totals._count._all });
 });
 
@@ -122,11 +124,17 @@ r.get('/dashboard', async (req, res) => {
     prisma.order.findMany({ where: { clubId, createdAt: { gte: start7 }, status: { not: 'CANCELLED' } }, select: { createdAt: true, totalCents: true, channel: true, paymentMethod: true } }),
     prisma.order.count({ where: { clubId, channel: 'ONLINE', status: { in: ['NEW', 'PICKING', 'READY'] } } }),
     prisma.stringJob.groupBy({ by: ['status'], where: { clubId, status: { not: 'COLLECTED' } }, _count: { _all: true } }),
-    prisma.variant.findMany({ where: { clubId, isService: false, product: { archived: false } }, include: { product: { select: { name: true } } } }),
-    prisma.order.findMany({ where: { clubId }, orderBy: { createdAt: 'desc' }, take: 8, include: orderInclude }),
+    prisma.variant.findMany({ where: { clubId, isService: false, product: { archived: false } }, select: { id: true, productId: true, options: true, sku: true, unit: true, reorderPoint: true, product: { select: { name: true } } } }),
+    prisma.order.findMany({ where: { clubId }, orderBy: { createdAt: 'desc' }, take: 8, select: { id: true, seq: true, channel: true, fulfilment: true, paymentMethod: true, customerName: true, totalCents: true, status: true, createdAt: true, lines: { select: { id: true, name: true } } } }),
     prisma.returnRequest.count({ where: { clubId, status: { in: ['REQUESTED', 'RECEIVED'] } } }),
     owner ? prisma.venue.count({ where: { clubId } }) : Promise.resolve(undefined),
-    stockFor(clubId, undefined, prisma, staffLocId)
+    (async () => {
+      const effectiveLoc = staffLocId || await (async () => {
+        const vLocs = await venueLocationIds(clubId);
+        return vLocs.length ? vLocs : null;
+      })();
+      return stockFor(clubId, undefined, prisma, effectiveLoc);
+    })()
   ]);
 
   const days = [];

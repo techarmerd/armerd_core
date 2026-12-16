@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api, post } from '../api.js';
+import { cachedGet, peekCachedGet, post } from '../api.js';
 import { when } from '../format.js';
 
 const SOUND_KEY = 'armerd_alert_sound';
@@ -28,18 +28,19 @@ function chime() {
 // Polls the club's alerts every 30 seconds. `newOrders` drives the badge on the Orders link; a rise in unread
 // alerts plays the chime if the person hasn't switched sound off.
 export function useClubAlerts(clubId) {
-  const [data, setData] = useState({ unread: 0, newOrders: 0, items: [] });
-  const last = useRef(null);
-  const load = useCallback(async () => {
+  const alertsPath = `/clubs/${clubId}/alerts?limit=10`;
+  const [data, setData] = useState(() => peekCachedGet(alertsPath) || { unread: 0, newOrders: 0, items: [] });
+  const last = useRef(peekCachedGet(alertsPath)?.unread ?? null);
+  const load = useCallback(async (force = true) => {
     try {
-      const d = await api(`/clubs/${clubId}/alerts?limit=10`);
+      const d = await cachedGet(alertsPath, { force, freshMs: 10000 });
       if (last.current != null && d.unread > last.current && soundOn()) chime();
       last.current = d.unread;
       setData(d);
     } catch { /* offline or signed out: keep what we have */ }
-  }, [clubId]);
-  useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t); }, [load]);
-  return { ...data, reload: load };
+  }, [alertsPath]);
+  useEffect(() => { load(false); const t = setInterval(() => load(true), 30000); return () => clearInterval(t); }, [load]);
+  return { ...data, reload: () => load(true) };
 }
 
 export function ClubBell({ clubId, alerts }) {

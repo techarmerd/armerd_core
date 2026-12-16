@@ -18,12 +18,14 @@ const saleSchema = z.object({
   locationId: z.string().optional(),
   membershipId: z.string().optional().nullable(),
   customerName: z.string().trim().optional(),
+  stringJobId: z.string().optional(),
   paymentMethod: z.enum(['CARD', 'CASH', 'UPI']),
   useStoreCredit: z.boolean().optional(),
   discount: z.object({ percent: z.number().min(0).max(100).optional(), cents: z.number().int().min(0).optional(), reason: z.string().trim().max(60).optional() }).refine((d) => d.percent != null || d.cents != null, 'Enter a discount').optional(),
   lines: z.array(z.object({
     variantId: z.string(),
     qty: z.number().int().positive(),
+    unitCents: z.number().int().min(0).max(100000000).optional(),
     stringing: z.object({ stringName: z.string().min(1), tension: z.string().min(1), stringVariantId: z.string().optional(), metres: z.number().int().min(0).optional() }).optional()
   })).min(1, 'The cart is empty')
 });
@@ -46,6 +48,7 @@ r.post('/pos/sale', roles('OWNER', 'STAFF'), async (req, res) => {
     club: posClub, channel: 'POS', fulfilment: 'IN_STORE', paymentMethod: body.paymentMethod,
     membership, customer: membership?.userId ? { id: membership.userId, name: membership.name } : null,
     customerName: body.customerName || membership?.name, locationId, strictLocation: !!lockedLocId, lines: body.lines,
+    stringJobId: body.stringJobId,
     useStoreCredit: body.useStoreCredit,
     manualDiscount: body.discount,
     staffMaxDiscountPct: req.staff?.role === 'OWNER' ? null : req.club.maxStaffDiscountPct,
@@ -72,8 +75,10 @@ r.get('/orders', requireModule('orders'), async (req, res) => {
   else if (status) where.status = String(status);
   if (channel) where.channel = String(channel);
   if (q) where.OR = [{ customerName: { contains: String(q), mode: 'insensitive' } }, ...(Number(String(q).replace(/\D/g, '')) ? [{ seq: Number(String(q).replace(/\D/g, '')) }] : [])];
-  const orders = await prisma.order.findMany({ where, include: orderInclude, orderBy: { createdAt: status === 'COMPLETED' ? 'desc' : 'asc' }, take: 200 });
-  const counts = await prisma.order.groupBy({ by: ['status'], where: { clubId: req.club.id, channel: 'ONLINE' }, _count: { _all: true } });
+  const [orders, counts] = await Promise.all([
+    prisma.order.findMany({ where, include: orderInclude, orderBy: { createdAt: status === 'COMPLETED' ? 'desc' : 'asc' }, take: 200 }),
+    prisma.order.groupBy({ by: ['status'], where: { clubId: req.club.id, channel: 'ONLINE' }, _count: { _all: true } })
+  ]);
   res.json({ orders: orders.map(presentOrder), counts: Object.fromEntries(counts.map((c) => [c.status, c._count._all])) });
 });
 

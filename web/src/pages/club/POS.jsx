@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, assetUrl } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { useClubApi } from '../../clubApi.js';
@@ -11,6 +11,7 @@ import { money, optText, titleCase, setCurrency, toCents } from '../../format.js
 
 export default function POS() {
   const { clubId } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { clubs } = useAuth();
   const { data: club, error: clubErr } = useApi('/clubs/' + clubId);
   const { data: products, reload } = useApi(`/clubs/${clubId}/products?service=1`);
@@ -19,6 +20,8 @@ export default function POS() {
   const [sport, setSport] = useState('All');
   const [locationId, setLocationId] = useState('');
   const [cart, setCart] = useState([]);
+  const [pendingJob, setPendingJob] = useState(null);
+  const prefilledJobRef = useRef(null);
   const [member, setMember] = useState(null);
   const [memberQ, setMemberQ] = useState('');
   const [memberHits, setMemberHits] = useState([]);
@@ -42,10 +45,7 @@ export default function POS() {
   const locationsOn = !!mods.locations;
 
   const clubLocs = club?.locations || [];
-  const hasAddedLocations = clubLocs.length > 1 || clubLocs.some((l) => !(l.isDefault && l.name === 'Pro shop'));
-  const visibleLocations = clubLocs.length
-    ? clubLocs
-    : [{ id: '', name: 'Pro shop', isDefault: true }];
+  const visibleLocations = clubLocs;
   const assignedLocId = clubs.find((c) => c.id === clubId)?.venue?.locationId;
   const loc = (locationId && visibleLocations.some((l) => l.id === locationId)
     ? locationId
@@ -73,7 +73,7 @@ export default function POS() {
   const add = (v) => {
     if (inCart(v.id) >= stockAt(v)) return showToast('No more in stock');
     setCart((c) => {
-      const i = c.findIndex((x) => x.variant.id === v.id && !x.stringing);
+      const i = c.findIndex((x) => x.variant.id === v.id && !x.stringing && x.customPriceCents == null);
       if (i >= 0) return c.map((x, j) => (j === i ? { ...x, qty: x.qty + 1 } : x));
       return [...c, { key: v.id + Date.now(), variant: v, qty: 1 }];
     });
@@ -104,7 +104,30 @@ export default function POS() {
   };
 
   const svc = variants.find((v) => v.sku === 'SVC-STRING');
-  const subtotal = cart.reduce((s, c) => s + c.qty * c.variant.priceCents, 0) + cart.filter((c) => c.stringing).reduce((s, c) => s + c.qty * (svc?.priceCents || 0), 0);
+  const qsJobId = searchParams.get('stringJobId') || '';
+  useEffect(() => {
+    if (!qsJobId || !products || prefilledJobRef.current === qsJobId) return;
+    prefilledJobRef.current = qsJobId;
+    const rawAmount = searchParams.get('amountCents');
+    const parsedAmount = rawAmount != null && rawAmount !== '' && /^\d+$/.test(rawAmount) && Number(rawAmount) <= 100000000
+      ? Number(rawAmount)
+      : null;
+    setPendingJob({
+      id: qsJobId,
+      customerName: searchParams.get('customerName') || '',
+      racquet: searchParams.get('racquet') || '',
+      stringName: searchParams.get('stringName') || '',
+      tension: searchParams.get('tension') || '',
+      amountCents: parsedAmount
+    });
+    if (svc) {
+      setCart((c) => (c.some((x) => x.variant.id === svc.id)
+        ? c.map((x) => (x.variant.id === svc.id ? { ...x, customPriceCents: parsedAmount ?? undefined } : x))
+        : [...c, { key: svc.id + Date.now(), variant: svc, qty: 1, ...(parsedAmount != null && { customPriceCents: parsedAmount }) }]));
+    }
+  }, [qsJobId, products, svc, searchParams]);
+  const linePriceCents = (c) => c.customPriceCents ?? c.variant.priceCents;
+  const subtotal = cart.reduce((s, c) => s + c.qty * linePriceCents(c), 0) + cart.filter((c) => c.stringing).reduce((s, c) => s + c.qty * (svc?.priceCents || 0), 0);
   // A discount taken off before tax. Front desk is capped by the club's staff limit (the server enforces it too).
   const discountCents = !discount.value ? 0 : Math.min(subtotal, discount.mode === 'percent' ? Math.round((subtotal * Number(discount.value)) / 100) : toCents(discount.value));
   const tax = club ? Math.round(((subtotal - discountCents) * club.taxRateBps) / 10000) : 0;
@@ -116,11 +139,20 @@ export default function POS() {
 
   const charge = () => act.run(async () => {
     const order = await capi.post('/pos/sale', {
-      ...(loc && { locationId: loc }), membershipId: member?.id || null, paymentMethod: pay, useStoreCredit: creditApplied > 0,
+      ...(loc && { locationId: loc }), membershipId: member?.id || null,
+      ...(pendingJob && { stringJobId: pendingJob.id, ...(pendingJob.customerName && !member && { customerName: pendingJob.customerName }) }),
+      paymentMethod: pay, useStoreCredit: creditApplied > 0,
       ...(discountCents > 0 && { discount: discount.mode === 'percent' ? { percent: Number(discount.value), reason: discount.reason || 'Discount' } : { cents: discountCents, reason: discount.reason || 'Discount' } }),
-      lines: cart.map((c) => ({ variantId: c.variant.id, qty: c.qty, stringing: c.stringing }))
+      lines: cart.map((c) => ({
+        variantId: c.variant.id,
+        qty: c.qty,
+        ...(c.customPriceCents != null && { unitCents: c.customPriceCents }),
+        stringing: c.stringing
+      }))
     });
-    setCart([]); setMember(null); setUseCredit(false); setMemberQ(''); setMemberHits([]); setDiscount({ mode: 'percent', value: '', reason: '' }); setPay('CARD');
+    setCart([]); setMember(null); setPendingJob(null);
+    if (qsJobId) setSearchParams({}, { replace: true });
+    setUseCredit(false); setMemberQ(''); setMemberHits([]); setDiscount({ mode: 'percent', value: '', reason: '' }); setPay('CARD');
     setDone(order);
     reload();
   });
@@ -128,6 +160,20 @@ export default function POS() {
   if (clubErr) return <div className="main"><ErrorBox error={clubErr} /></div>;
   if (!club || !products) return <Loading what="Opening the register" />;
   setCurrency(club.currency);
+  if (visibleLocations.length === 0) {
+    return (
+      <div className="main">
+        <div className="card pad stack" style={{ maxWidth: 520, margin: '40px auto' }}>
+          <h2>No venues added yet</h2>
+          <span className="muted">Add a venue under Team &amp; settings before taking POS payments or managing venue stock.</span>
+          <div className="row">
+            {club.role === 'OWNER' && <Link className="btn primary" to={`/club/${clubId}/team`}>Add venues</Link>}
+            <Link className="btn" to={`/club/${clubId}`}>Back to overview</Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="pos">
@@ -135,17 +181,13 @@ export default function POS() {
         <div className="row">
           <Link to={'/club/' + clubId} className="brand" style={{ color: 'var(--ink)', padding: 0 }}><Mark className="mark" style={{ color: 'var(--ink)' }} />POS</Link>
           <span className="muted small">{club.name}{club.myVenue ? ` · ${club.myVenue.name}` : ''}</span>
-          {(locationsOn || (club.role === 'OWNER' && visibleLocations.length > 1)) && (hasAddedLocations && club.role === 'OWNER' ? (
-            <label className="row small" style={{ marginLeft: 'auto' }}>Venue / location
+          {club.role === 'OWNER' && visibleLocations.length > 0 && (
+            <label className="row small" style={{ marginLeft: 'auto' }}>Venue
               <select className="input" style={{ width: 'auto', minHeight: 36 }} value={loc} onChange={(e) => setLocationId(e.target.value)}>
-                {visibleLocations.map((l) => <option key={l.id || 'pro-shop'} value={l.id}>{l.name}</option>)}
+                {visibleLocations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
               </select>
             </label>
-          ) : club.role === 'OWNER' ? (
-            <select className="input" aria-label="Location" style={{ width: 'auto', minHeight: 36, marginLeft: 'auto' }} value={loc} onChange={(e) => setLocationId(e.target.value)}>
-              <option value={loc}>Location</option>
-            </select>
-          ) : null)}
+          )}
         </div>
         <input className="input" style={{ minHeight: 52 }} autoFocus placeholder="Scan a barcode or search products and SKUs" aria-label="Scan or search" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onScan} />
         <div className="chips">{sports.map((s) => <button key={s} className={'chip ' + (sport === s ? 'on' : '')} onClick={() => setSport(s)}>{s}</button>)}</div>
@@ -201,15 +243,39 @@ export default function POS() {
           </div>
         ))}
         <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
+          {pendingJob && (
+            <div className="banner info" style={{ marginBottom: 10 }}>
+              <div className="spread" style={{ gap: 8 }}>
+                <span className="small">
+                  <strong>Stringing payment:</strong> {pendingJob.customerName} · {pendingJob.racquet} ({pendingJob.stringName}{pendingJob.tension ? ` · ${pendingJob.tension}` : ''})
+                  {pendingJob.amountCents != null ? ` · Manual amount ${money(pendingJob.amountCents)}` : ''}
+                </span>
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={() => {
+                    setPendingJob(null);
+                    setCart((c) => c.map((x) => (x.customPriceCents != null ? { ...x, customPriceCents: undefined } : x)));
+                    if (qsJobId) setSearchParams({}, { replace: true });
+                  }}
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+          )}
           {cart.length === 0 && <div className="empty">Tap a product or scan to start a sale</div>}
           {cart.map((c) => (
             <div key={c.key} className="stack" style={{ gap: 4, padding: '10px 0', borderBottom: '1px solid var(--line-soft)' }}>
               <div className="row" style={{ flexWrap: 'nowrap' }}>
-                <div className="stack" style={{ gap: 2, flex: 1 }}><span style={{ fontWeight: 500 }}>{c.variant.product.name}</span><span className="small muted">{optText(c.variant.options)}</span></div>
+                <div className="stack" style={{ gap: 2, flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+                  <span style={{ fontWeight: 500 }}>{c.variant.product.name}</span>
+                  <span className="small muted">{optText(c.variant.options) || (c.customPriceCents != null ? 'Manual stringing amount' : '')}</span>
+                </div>
                 <button className="qty" aria-label="Decrease" onClick={() => setQty(c.key, c.qty - 1)}>−</button>
                 <span className="mono">{c.qty}</span>
                 <button className="qty" aria-label="Increase" onClick={() => (inCart(c.variant.id) < stockAt(c.variant) ? setQty(c.key, c.qty + 1) : showToast('No more in stock'))}>+</button>
-                <strong style={{ width: 72, textAlign: 'right' }}>{money(c.qty * c.variant.priceCents)}</strong>
+                <strong style={{ width: 72, textAlign: 'right' }}>{money(c.qty * linePriceCents(c))}</strong>
               </div>
               {c.stringing
                 ? <span className="small">Stringing: {c.stringing.stringName} at {c.stringing.tension} · +{money(svc?.priceCents || 0)}</span>

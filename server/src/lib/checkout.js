@@ -57,7 +57,10 @@ export async function createOrder(tx, opts) {
     if (!Number.isInteger(l.qty) || l.qty < 1) throw badRequest('Quantities must be whole numbers');
     if (!v.isService) need[v.id] = (need[v.id] || 0) + l.qty;
     const optText = Object.values(v.options || {}).join(' ');
-    orderLines.push({ variantId: v.id, name: v.product.name + (optText ? ' · ' + optText : ''), qty: l.qty, unitCents: v.priceCents });
+    const customUnitCents = channel === 'POS' && opts.stringJobId && v.isService && Number.isInteger(l.unitCents) && l.unitCents >= 0 && l.unitCents <= 100000000
+      ? l.unitCents
+      : null;
+    orderLines.push({ variantId: v.id, name: v.product.name + (optText ? ' · ' + optText : ''), qty: l.qty, unitCents: customUnitCents ?? v.priceCents });
     if (l.stringing) {
       if (!v.product.allowStringing) throw badRequest(v.product.name + ' cannot be pre-strung');
       for (let i = 0; i < l.qty; i++) stringRequests.push({ racquet: v.product.name + (optText ? ' ' + optText : ''), ...l.stringing, lineIndex: orderLines.length - 1 });
@@ -235,6 +238,12 @@ export async function createOrder(tx, opts) {
       line.stringJobId = job.id;
       await tx.orderLine.update({ where: { id: line.id }, data: { stringJobId: job.id } });
     }
+  }
+  if (opts.stringJobId) {
+    const sj = await tx.stringJob.findFirst({ where: { id: String(opts.stringJobId), clubId: club.id } });
+    if (!sj) throw badRequest('String job not found');
+    if (sj.orderId) throw badRequest('Payment has already been collected for this string job.');
+    await tx.stringJob.update({ where: { id: sj.id }, data: { orderId: order.id, orderLineId: createdLines[0]?.id ?? null } });
   }
   await event(tx, order.id, channel === 'POS' ? 'Paid in store' : 'Order placed', actorKind, actorName);
   return order;

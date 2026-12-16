@@ -16,7 +16,7 @@ export const SETTING_DEFS = {
 
 let cache = null, at = 0;
 export async function getSettings() {
-  if (cache && Date.now() - at < 10000) return cache;
+  if (cache && Date.now() - at < 30000) return cache;
   const rows = await prisma.platformSetting.findMany();
   const saved = Object.fromEntries(rows.map((r) => [r.key, r.value]));
   cache = Object.fromEntries(Object.entries(SETTING_DEFS).map(([k, d]) => [k, saved[k] ?? d.def()]));

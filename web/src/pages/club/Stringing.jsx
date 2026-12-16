@@ -1,11 +1,60 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useClub } from '../../components/Layouts.jsx';
 import { useAuth } from '../../auth.jsx';
 import { useClubApi } from '../../clubApi.js';
-import { useMarketplace } from '../../marketplace.jsx';
 import { api } from '../../api.js';
 import { useApi, Loading, ErrorBox, Pill, useAction, Modal, Field, useToast } from '../../components/ui.jsx';
-import { when } from '../../format.js';
+import { when, money, currencySymbol, toCents } from '../../format.js';
+
+function parseManualAmountCents(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return { valid: true, cents: null };
+  if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(trimmed)) return { valid: false, cents: null };
+  const cents = toCents(trimmed);
+  if (!Number.isInteger(cents) || cents < 0 || cents > 100000000) return { valid: false, cents: null };
+  return { valid: true, cents };
+}
+
+function CollectedPosAction({ job, base, clubCurrency, svcPriceCents, value, onChange }) {
+  const { valid, cents } = parseManualAmountCents(value);
+  const query = new URLSearchParams({
+    stringJobId: job.id,
+    customerName: job.customerName || '',
+    racquet: job.racquet || '',
+    stringName: job.stringName || '',
+    tension: job.tension || '',
+    ...(cents != null && { amountCents: String(cents) })
+  }).toString();
+
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <label className="stack small" style={{ gap: 2 }}>
+        <span className="muted">Manual amount ({currencySymbol(clubCurrency)})</span>
+        <input
+          type="text"
+          inputMode="decimal"
+          className="input"
+          style={{ minHeight: 34, padding: '4px 10px', fontSize: 13 }}
+          placeholder={svcPriceCents != null ? `Default (${money(svcPriceCents, clubCurrency)})` : 'Default service price'}
+          aria-label={`Manual amount for ${job.customerName || 'string job'}`}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      </label>
+      {!valid && <span className="small" style={{ color: 'var(--bad)' }}>Enter a valid non-negative amount (e.g. 450 or 450.00).</span>}
+      {valid ? (
+        <Link className="btn small primary" to={`${base}/pos?${query}`}>
+          Collect in POS
+        </Link>
+      ) : (
+        <button type="button" className="btn small primary" disabled>
+          Collect in POS
+        </button>
+      )}
+    </div>
+  );
+}
 
 const COLS = [
   ['RECEIVED', 'Received', 'Start stringing'],
@@ -15,17 +64,17 @@ const COLS = [
 ];
 
 export default function Stringing() {
-  const { club } = useClub();
+  const { club, base } = useClub();
   const { clubs } = useAuth();
-  const { modules: mods = {} } = useMarketplace();
-  const locationsOn = !!mods.locations;
   const capi = useClubApi();
   const { data: jobs, error, reload } = useApi(`/clubs/${club.id}/string-jobs`);
   const { data: products } = useApi(`/clubs/${club.id}/products`);
   const reels = (products || []).flatMap((p) => p.variants
     .filter((v) => !v.isService && (v.unit === 'm' || (v.unit === 'each' && p.category?.toLowerCase().includes('string'))))
     .map((v) => ({ ...v, name: p.name })));
+  const svc = (products || []).flatMap((p) => p.variants).find((v) => v.sku === 'SVC-STRING');
   const [open, setOpen] = useState(false);
+  const [manualAmounts, setManualAmounts] = useState({});
   const [form, setForm] = useState({ customerName: '', racquet: '', stringName: '', stringVariantId: '', metres: 10, tension: '', notes: '' });
   const assignedLocId = clubs.find((c) => c.id === club.id)?.venue?.locationId;
   const defLocId = (assignedLocId && club.locations?.some((l) => l.id === assignedLocId) ? assignedLocId : null)
@@ -58,7 +107,7 @@ export default function Stringing() {
       <div className="page-head">
         <div><div className="sub">Players get a text when their racquet is ready</div><h1>Stringing</h1></div>
         <div className="row">
-          {club.role === 'OWNER' && club.locations?.length > 1 && (
+          {club.role === 'OWNER' && club.locations?.length > 0 && (
             <label className="row small">Deduct string from
               <select className="input" style={{ width: 'auto', minHeight: 36 }} value={locId || defLocId} onChange={(e) => setLocId(e.target.value)}>
                 {club.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
@@ -84,6 +133,26 @@ export default function Stringing() {
                     <span className="small muted">{status === 'COLLECTED' ? 'Collected ' + when(j.updatedAt) : j.dueAt ? 'Due ' + when(j.dueAt) : ''}</span>
                     {j.notes && <span className="small">{j.notes}</span>}
                     {next && <button className="btn small" disabled={act.busy} onClick={() => advance(j)}>{next}</button>}
+                    {status === 'COLLECTED' && !j.orderId && (
+                      <CollectedPosAction
+                        job={j}
+                        base={base}
+                        clubCurrency={club.currency}
+                        svcPriceCents={svc?.priceCents}
+                        value={manualAmounts[j.id] ?? ''}
+                        onChange={(val) => setManualAmounts((m) => ({ ...m, [j.id]: val }))}
+                      />
+                    )}
+                    {status === 'COLLECTED' && j.orderId && j.order && (
+                      <Link
+                        className="btn small"
+                        to={j.order.paymentStatus === 'PAID' ? `${base}/receipt/${j.orderId}` : `${base}/orders`}
+                      >
+                        {j.order.paymentStatus === 'PAID'
+                          ? `Paid · #${String(j.order.seq).padStart(5, '0')}`
+                          : `Order #${String(j.order.seq).padStart(5, '0')}`}
+                      </Link>
+                    )}
                   </article>
                 ))}
               </section>

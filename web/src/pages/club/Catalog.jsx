@@ -106,7 +106,7 @@ function AddModal({ item, onClose, onAdded }) {
   const [online, setOnline] = useState(true);
   const defLocId = club.locations?.find((l) => l.isDefault)?.id || club.locations?.[0]?.id || '';
   const [locationId, setLocationId] = useState(defLocId);
-  const hasMultiVenues = club.role === 'OWNER' && (club.locations?.length || 0) > 1;
+  const hasOwnerVenues = club.role === 'OWNER' && (club.locations?.length || 0) >= 1;
   useEffect(() => {
     if (item) {
       const defPrice = club.currency === 'INR' ? (item.suggestedCents / 100).toFixed(2) : '';
@@ -125,7 +125,7 @@ function AddModal({ item, onClose, onAdded }) {
     const res = await api.post(`/catalog/${item.id}/add`, {
       sellPos: pos,
       sellOnline: online,
-      ...(hasMultiVenues && locationId && { locationId }),
+      ...(hasOwnerVenues && (locationId || defLocId) && { locationId: locationId || defLocId }),
       variants: chosen.map((r) => ({ index: r.index, priceCents: toCents(r.price), qty: Math.floor(Number(r.qty)), ...(cost !== '' && { costCents: toCents(cost) }) }))
     });
     onAdded(`${item.brand} ${item.name}`, res);
@@ -135,7 +135,7 @@ function AddModal({ item, onClose, onAdded }) {
 
   return (
     <Modal open onClose={onClose} title={`${item.brand} ${item.name}`}>
-      <div className="stack" style={{ gap: 14, minWidth: 'min(520px, 80vw)' }}>
+      <div className="stack" style={{ gap: 14 }}>
         <span className="muted small">{item.sport} · {item.category}{item.level ? ` · ${item.level}` : ''}. Enter how many you have of each option. Options you leave empty aren’t added.</span>
         {specs.length > 0 && <div className="chips">{specs.map(([k, v]) => <Pill key={k}>{k.replace(/([A-Z])/g, ' $1')}: {v}</Pill>)}</div>}
         <div className="table-wrap">
@@ -157,12 +157,14 @@ function AddModal({ item, onClose, onAdded }) {
           <label className="small">Your cost each, optional ({currencySymbol(club.currency)}) <input className="input" style={{ width: 90, marginLeft: 6 }} inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} /></label>
         </div>
         <div className="stack" style={{ gap: 6 }}>
-          {hasMultiVenues && (
+          {hasOwnerVenues ? (
             <label className="small">Add opening stock to venue
               <select className="input" style={{ width: 'auto', marginLeft: 8 }} value={locationId || defLocId} onChange={(e) => setLocationId(e.target.value)}>
                 {club.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
               </select>
             </label>
+          ) : club.role === 'OWNER' && (
+            <span className="small muted">Add a venue under Team &amp; settings before adding opening stock.</span>
           )}
           <label className="check"><input type="checkbox" checked={pos} onChange={(e) => setPos(e.target.checked)} />Sell in store (Point of Sale)</label>
           <label className="check"><input type="checkbox" checked={online} onChange={(e) => setOnline(e.target.checked)} />Sell online to players near the club (pickup and same-day delivery)</label>
@@ -190,7 +192,7 @@ function RequestModal({ open, defaultQuery, onClose, onDone }) {
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   return (
     <Modal open={open} onClose={onClose} title="Ask Armerd to add an item">
-      <div className="stack" style={{ gap: 12, minWidth: 'min(520px, 84vw)' }}>
+      <div className="stack" style={{ gap: 12 }}>
         <span className="muted small">Tell us what’s missing. Armerd adds standard items for every club, and we’ll let you know when it’s ready to add to your shop.</span>
         <div className="grid g2" style={{ gap: 12 }}>
           <Field label="Brand"><input value={f.brand} onChange={set('brand')} /></Field>

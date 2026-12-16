@@ -1,6 +1,47 @@
 import { createContext, useContext, useState } from 'react';
 import { useMarketplace } from '../marketplace.jsx';
 import { NavLink, Link, Outlet, useNavigate, useParams, Navigate, useLocation, useSearchParams } from 'react-router-dom';
+import { prefetchApi } from '../api.js';
+
+function prefetchClubRoute(to, clubId) {
+  if (!clubId || !to) return;
+  const base = '/club/' + clubId;
+  const suffix = to === base ? '' : to.startsWith(base + '/') ? to.slice(base.length) : null;
+  if (suffix == null) return;
+  const map = {
+    '': [`/clubs/${clubId}/dashboard`],
+    '/orders': [`/clubs/${clubId}/orders?status=NEW`],
+    '/pos': [`/clubs/${clubId}/products?service=1`],
+    '/stringing': [`/clubs/${clubId}/string-jobs`, `/clubs/${clubId}/products`],
+    '/inventory': [`/clubs/${clubId}/products?`, `/clubs/${clubId}/categories`],
+    '/purchasing': [`/clubs/${clubId}/purchase-orders`],
+    '/returns': [`/clubs/${clubId}/returns`],
+    '/members': [`/clubs/${clubId}/members?q=`],
+    '/promotions': [`/clubs/${clubId}/promotions`],
+    '/reports': [`/clubs/${clubId}/reports?days=30`],
+    '/cash-up': [`/clubs/${clubId}/cash-up`],
+    '/store': [`/clubs/${clubId}/store-settings`],
+    '/payouts': [`/clubs/${clubId}/payouts`],
+    '/team': [`/clubs/${clubId}/venues`, `/clubs/${clubId}/activity`]
+  };
+  const paths = map[suffix];
+  if (paths) paths.forEach((p) => prefetchApi(p));
+}
+
+function prefetchAdminRoute(to) {
+  const map = {
+    '/admin': ['/admin/overview'],
+    '/admin/returns': ['/admin/returns'],
+    '/admin/markets': ['/admin/markets'],
+    '/admin/launch': ['/admin/marketplace'],
+    '/admin/delivery': ['/admin/delivery/overview'],
+    '/admin/announcements': ['/admin/announcements'],
+    '/admin/settings': ['/admin/modules', '/admin/settings'],
+    '/admin/security': ['/admin/mfa']
+  };
+  const paths = map[to];
+  if (paths) paths.forEach((p) => prefetchApi(p));
+}
 import { useAuth, loginPathFor } from '../auth.jsx';
 import { useCart } from '../cart.jsx';
 import { useApi, Loading, ErrorBox, LockIcon } from './ui.jsx';
@@ -129,7 +170,7 @@ export function ClubLayout() {
           <nav className="nav" onClick={() => setMenu(false)}>
             {links.map(([label, to, end, locked]) => (locked
               ? <span key={to} className="nav-locked" aria-disabled="true" title="Locked by Armerd admin" onClick={(e) => e.stopPropagation()}><span>{label}</span><LockIcon size={14} /></span>
-              : <NavLink key={to} to={to} end={!!end}>{label}</NavLink>
+              : <NavLink key={to} to={to} end={!!end} onMouseEnter={() => prefetchClubRoute(to, clubId)} onFocus={() => prefetchClubRoute(to, clubId)} onPointerDown={() => prefetchClubRoute(to, clubId)}>{label}</NavLink>
             ))}
           </nav>
           <SideFoot showStore={!!mods.onlineStore} />
@@ -178,7 +219,7 @@ export function AdminLayout() {
         <button type="button" className="side-toggle" aria-expanded={menu} aria-label="Menu" onClick={() => setMenu((m) => !m)}>{menu ? 'Close' : 'Menu'}</button>
         <div className="clubbox"><span className="small" style={{ color: '#9ea3ad' }}>Signed in as</span><strong>{user?.name}</strong><span className="small" style={{ color: '#9ea3ad' }}>{ADMIN_ROLE_NAME[user?.adminRole || 'SUPER']}</span></div>
         <form className="side-search" onSubmit={(e) => { e.preventDefault(); const q = new FormData(e.currentTarget).get('q'); if (String(q).trim()) nav('/admin/search?q=' + encodeURIComponent(String(q).trim())); }}><input name="q" type="search" aria-label="Search the platform" placeholder="Search clubs, people, orders" /></form>
-        <nav className="nav" onClick={() => setMenu(false)}>{links.map(([label, to, end]) => <NavLink key={to} to={to} end={!!end}>{label}</NavLink>)}</nav>
+        <nav className="nav" onClick={() => setMenu(false)}>{links.map(([label, to, end]) => <NavLink key={to} to={to} end={!!end} onMouseEnter={() => prefetchAdminRoute(to)} onFocus={() => prefetchAdminRoute(to)} onPointerDown={() => prefetchAdminRoute(to)}>{label}</NavLink>)}</nav>
         <SideFoot signInPath="/login/admin" />
       </aside>
       <div className="main">{mfa?.required && !mfa.enabled && loc.pathname !== '/admin/security' ? <Navigate to="/admin/security" replace /> : <Outlet />}</div>
